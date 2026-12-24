@@ -79,4 +79,10 @@ void main() {
     expect(panelPath(id, message: true), '/app/call-panel?session=$id&tab=message');
     expect(reportPath(id), '/app/call-report?session=$id');
   });
+
+  test('앱 → 웹 사건 — afterCall·tokensRemoved 모양(웹 parseAppEvent와 같은 키, v는 appEventScript가 붙임)', () {
+    expect(appEventScript(tokensRemovedEvent()), contains('{"v":1,"type":"tokensRemoved"}'));
+    expect(appEventScript(afterCallEvent(id, AfterCallAction.record)),
+        contains('{"v":1,"type":"afterCall","classSessionId":"$id","action":"record"}'));
+  });
 }

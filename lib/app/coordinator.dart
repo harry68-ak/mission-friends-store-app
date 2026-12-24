@@ -63,7 +63,7 @@ class Coordinator {
           if (was == null) unawaited(push.askPermissions());
         }
       case LoggingOutMessage():
-        unawaited(push.unregister());
+        unawaited(_beforeLogout());
       case OpenCallMessage():
         final r = role;
         if (r == null) return;
@@ -80,6 +80,17 @@ class Coordinator {
         final c = call;
         if (c != null && c.ctx.classSessionId == classSessionId) unawaited(c.endAfterReport());
     }
+  }
+
+  /// 토큰을 지운 뒤(실패해도) 웹에 알린다 — 웹은 이것을 기다렸다가(최대 2.5초) 로그아웃한다(쿠키가 살아 있을 때 지우려고).
+  Future<void> _beforeLogout() async {
+    try {
+      await push.unregister();
+    } catch (_) {
+      // 지우기 실패는 로그아웃을 막지 않는다 — 서버 발송 코드가 정지·로그아웃 계정의 토큰을 거른다(APP_PLAN 6장)
+    }
+    final c = web;
+    if (c != null) await sendToWeb(c, tokensRemovedEvent());
   }
 
   /// 통화 화면이 띄운 칸(S06·S09)을 닫는 방법 — 화면이 열려 있을 때만 있다.

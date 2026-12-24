@@ -106,6 +106,9 @@ String appEventScript(Map<String, Object?> detail) {
   return "window.dispatchEvent(new CustomEvent('mf-app',{detail:$payload}));";
 }
 
+/// 로그아웃 전 토큰 지우기를 마침(웹이 기다림 — 웹 src/lib/app/appBridge.ts notifyAppBeforeLogout)
+Map<String, Object?> tokensRemovedEvent() => {'type': 'tokensRemoved'};
+
 Map<String, Object?> afterCallEvent(String classSessionId, AfterCallAction action) =>
     {'type': 'afterCall', 'classSessionId': classSessionId, 'action': action.name};
 
