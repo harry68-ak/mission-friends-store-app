@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- 푸시(VoIP 포함)를 받으려면 필요. 앱 ID app.missionfriends에 Push Notifications를 켜야 한다(개발마스터 준비물 — docs/APP_PLAN.md 9장).
+	     TestFlight용 내보내기에서는 배포 프로필에 따라 production으로 바뀐다(스파이크와 같음). -->
+	<key>aps-environment</key>
+	<string>development</string>
+</dict>
+</plist>

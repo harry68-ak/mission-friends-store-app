@@ -1,0 +1,126 @@
+// 웹 ↔ 앱 경계 약속(docs/WEB_APP_BRIDGE.md). 웹 화면은 window.MFApp.postMessage(JSON 글자)로 앱에 말하고,
+// 앱은 window에 'mf-app' 사건(CustomEvent, detail = JSON 값)을 보내 웹에 말한다.
+// 웹에서 온 값은 믿지 않는다 — 여기서 모양을 거르고, 틀리면 무시한다(앱이 멈추지 않게). 입장권·비밀 값은 오가지 않는다.
+import 'dart:convert';
+
+import '../app/strings.dart';
+
+const bridgeVersion = 1;
+
+sealed class WebMessage {
+  const WebMessage();
+}
+
+/// 웹이 페이지를 열 때마다 보낸다. role이 null이면 로그인 아님(로그아웃 뒤 포함) — 앱은 푸시 등록을 지운다.
+class SessionMessage extends WebMessage {
+  const SessionMessage(this.role);
+  final Role? role;
+}
+
+/// [수업 입장]·[다시 들어가기](S01) → 앱이 S02를 연다. 입장권은 앱이 서버에서 받는다(웹이 넘기지 않음).
+class OpenCallMessage extends WebMessage {
+  const OpenCallMessage({required this.classSessionId, required this.partnerName, required this.closesAt, required this.startsAt});
+  final String classSessionId;
+  final String partnerName;
+  final DateTime closesAt;
+  final DateTime startsAt;
+}
+
+/// 웹이 로그아웃을 하기 직전 — 앱은 아직 로그인 쿠키가 있을 때 이 기기 푸시 토큰을 지운다(로그아웃 뒤 남의 알림이 오지 않게).
+class LoggingOutMessage extends WebMessage {
+  const LoggingOutMessage();
+}
+
+/// 통화 중 칸(S06)이나 신고(S09) 웹 화면이 "칸 닫기"를 요청.
+class ClosePanelMessage extends WebMessage {
+  const ClosePanelMessage();
+}
+
+/// 통화 중 신고(S09)가 접수됨 → 앱은 통화를 끝내고 S08 대신 신고 접수 화면(웹)을 그대로 둔다.
+class ReportedMessage extends WebMessage {
+  const ReportedMessage(this.classSessionId);
+  final String classSessionId;
+}
+
+final _uuid = RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$');
+
+String? uuidOf(Object? v) {
+  if (v is! String) return null;
+  final s = v.trim().toLowerCase();
+  return _uuid.hasMatch(s) ? s : null;
+}
+
+/// 화면에 쓰는 상대 이름 — 휴대폰 전화 화면에서 흐르지 않게 짧게(스파이크 8-2 26번). 줄바꿈·제어 문자는 뺀다.
+const partnerNameMax = 12;
+
+String? nameOf(Object? v) {
+  if (v is! String) return null;
+  final s = v.replaceAll(RegExp(r'[\u0000-\u001f\u007f]'), '').trim();
+  if (s.isEmpty) return null;
+  final chars = s.runes.toList();
+  return chars.length <= partnerNameMax ? s : '${String.fromCharCodes(chars.take(partnerNameMax - 1))}…';
+}
+
+DateTime? timeOf(Object? v) => v is String ? DateTime.tryParse(v)?.toUtc() : null;
+
+/// JSON 글자 하나를 읽는다. 판이 다르거나 모양이 틀리면 null.
+WebMessage? parseWebMessage(String raw) {
+  Object? j;
+  try {
+    j = jsonDecode(raw);
+  } on FormatException {
+    return null;
+  }
+  if (j is! Map || j['v'] != bridgeVersion) return null;
+  switch (j['type']) {
+    case 'session':
+      if (!j.containsKey('role')) return null;
+      if (j['role'] == null) return const SessionMessage(null);
+      final r = roleOf(j['role']);
+      return r == null ? null : SessionMessage(r);
+    case 'openCall':
+      final id = uuidOf(j['classSessionId']);
+      final name = nameOf(j['partnerName']);
+      final closes = timeOf(j['closesAt']);
+      final starts = timeOf(j['startsAt']);
+      if (id == null || name == null || closes == null || starts == null || !closes.isAfter(starts)) return null;
+      return OpenCallMessage(classSessionId: id, partnerName: name, closesAt: closes, startsAt: starts);
+    case 'loggingOut':
+      return const LoggingOutMessage();
+    case 'closePanel':
+      return const ClosePanelMessage();
+    case 'reported':
+      final id = uuidOf(j['classSessionId']);
+      return id == null ? null : ReportedMessage(id);
+  }
+  return null;
+}
+
+/// 통화 뒤(S08)에 사용자가 고른 것 — 경로는 웹이 정한다(같은 값을 두 곳에 두지 않음, CLAUDE.md 6항).
+enum AfterCallAction { record, home, help, reschedule, cantMake, word, report }
+
+/// 앱 → 웹 사건. 웹은 window.addEventListener('mf-app', e => e.detail)로 받는다.
+String appEventScript(Map<String, Object?> detail) {
+  final payload = jsonEncode({'v': bridgeVersion, ...detail});
+  // jsonEncode 결과는 그대로 JS 값으로 쓸 수 있다(문자열은 따옴표·역슬래시가 이스케이프됨). </script> 걱정이 없는 evaluate 경로.
+  return "window.dispatchEvent(new CustomEvent('mf-app',{detail:$payload}));";
+}
+
+Map<String, Object?> afterCallEvent(String classSessionId, AfterCallAction action) =>
+    {'type': 'afterCall', 'classSessionId': classSessionId, 'action': action.name};
+
+/// 푸시·웹에서 온 "열 곳"은 우리 웹 안의 상대 경로만 받는다("/"로 시작, "//"·역슬래시·제어 문자 없음).
+String? safePathOf(Object? v) {
+  if (v is! String || v.isEmpty || v.length > 300) return null;
+  if (!v.startsWith('/') || v.startsWith('//') || v.contains('\\')) return null;
+  if (RegExp(r'[\u0000-\u001f\u007f]').hasMatch(v)) return null;
+  final u = Uri.tryParse(v);
+  if (u == null || u.hasScheme || u.hasAuthority) return null;
+  return v;
+}
+
+/// 통화 중 칸(S06)·통화 중 신고(S09)의 웹 경로 — 웹 저장소가 이 경로로 화면을 만든다(docs/WEB_APP_BRIDGE.md 3장).
+String panelPath(String classSessionId, {required bool message}) =>
+    '/app/call-panel?session=$classSessionId&tab=${message ? 'message' : 'material'}';
+
+String reportPath(String classSessionId) => '/app/call-report?session=$classSessionId';

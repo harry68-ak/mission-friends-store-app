@@ -1,0 +1,94 @@
+# 미션프랜즈 스토어 앱 정식 빌드(docs/APP_PLAN.md 9장). 코드매직에서 손으로 시작한다(자동 시작 없음).
+# 비밀 값은 이 파일에 두지 않는다 — 코드매직 앱 변수 그룹에 개발마스터가 넣는다:
+#   ios_signing        CERTIFICATE_PRIVATE_KEY(Secure) — 스파이크와 같은 배포 인증서 개인 키(codemagic-cert-key.pem). 같은 키로 만든
+#                      인증서를 다시 찾아 쓰므로 빌드마다 인증서가 늘지 않는다. 배포 인증서 PL92Y5L3Y2는 Revoke하지 않는다.
+#   mf_app_test        MF_WEB_URL(시험 DB에 붙은 웹 주소), 안드로이드 Firebase 값 MF_FB_API_KEY·MF_FB_APP_ID·MF_FB_SENDER_ID·MF_FB_PROJECT_ID
+#   (android_signing)  keystore 참조 이름 mf_upload — 구글 플레이 올리기 키(코드매직 Code signing identities에 올림)
+# 시험 빌드는 시험 주소만 띄운다. 운영 주소 빌드는 출시 직전에 따로 만든다(웹 저장소 docs/CALL_APP_PLAN.md 5-1).
+workflows:
+  ios-testflight:
+    name: iOS — TestFlight 내부 시험
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    integrations:
+      app_store_connect: Codemagic
+    environment:
+      flutter: 3.50.1
+      xcode: latest
+      groups:
+        - ios_signing
+        - mf_app_test
+      vars:
+        BUNDLE_ID: app.missionfriends
+    scripts:
+      - name: 코드 서명 준비(App Store)
+        script: |
+          keychain initialize
+          app-store-connect fetch-signing-files "$BUNDLE_ID" \
+            --type IOS_APP_STORE \
+            --certificate-key=@env:CERTIFICATE_PRIVATE_KEY \
+            --create
+          keychain add-certificates
+          # 내부 시험 전용 표시 — 이 빌드는 내부 시험 그룹에만 넣을 수 있다(스파이크와 같음)
+          xcode-project use-profiles --custom-export-options='{"testFlightInternalTestingOnly": true}'
+      - name: 패키지 받기
+        script: flutter pub get
+      - name: 자동 점검(타입 검사·단위 시험)
+        script: |
+          flutter analyze
+          flutter test
+      - name: IPA 만들기
+        script: |
+          test -n "$MF_WEB_URL" || { echo "MF_WEB_URL이 비어 있음 — mf_app_test 그룹 확인"; exit 1; }
+          flutter build ipa --release --build-number=$BUILD_NUMBER \
+            --dart-define=MF_WEB_URL="$MF_WEB_URL" \
+            --export-options-plist=/Users/builder/export_options.plist
+      - name: 푸시 권한(aps-environment)·백그라운드 모드 확인
+        script: |
+          for p in "$HOME/Library/MobileDevice/Provisioning Profiles/"*.mobileprovision; do
+            security cms -D -i "$p" > /tmp/profile.plist 2>/dev/null || continue
+            echo "== 프로필: $(/usr/libexec/PlistBuddy -c 'Print :Name' /tmp/profile.plist)"
+            echo "   aps-environment: $(/usr/libexec/PlistBuddy -c 'Print :Entitlements:aps-environment' /tmp/profile.plist 2>/dev/null || echo '없음')"
+          done
+          APP=$(find build/ios/archive/Runner.xcarchive/Products/Applications -maxdepth 1 -name "*.app" | head -1)
+          codesign -d --entitlements :- "$APP" 2>/dev/null | grep -A1 "aps-environment" || { echo "앱 서명에 aps-environment 없음"; exit 1; }
+          echo "== 백그라운드 모드: $(/usr/libexec/PlistBuddy -c 'Print :UIBackgroundModes' "$APP/Info.plist" | tr -d '\n ')"
+    artifacts:
+      - build/ios/ipa/*.ipa
+    publishing:
+      app_store_connect:
+        auth: integration
+        # submit_to_testflight는 넣지 않는다(기본 false) — 내부 시험은 베타 심사 없이 내부 그룹에서 바로 쓴다
+
+  android-closed-test:
+    name: Android — 비공개 테스트용 aab
+    max_build_duration: 60
+    instance_type: linux_x2
+    environment:
+      flutter: 3.50.1
+      java: 17
+      groups:
+        - mf_app_test
+      android_signing:
+        - mf_upload
+    scripts:
+      - name: 패키지 받기
+        script: flutter pub get
+      - name: 자동 점검(타입 검사·단위 시험)
+        script: |
+          flutter analyze
+          flutter test
+      - name: aab 만들기
+        script: |
+          test -n "$MF_WEB_URL" || { echo "MF_WEB_URL이 비어 있음 — mf_app_test 그룹 확인"; exit 1; }
+          test -n "$CM_KEYSTORE_PATH" || { echo "올리기 키가 없음 — android_signing mf_upload 확인(디버그 키로 서명된 파일은 올릴 수 없음)"; exit 1; }
+          flutter build appbundle --release --build-number=$BUILD_NUMBER \
+            --dart-define=MF_WEB_URL="$MF_WEB_URL" \
+            --dart-define=MF_FB_API_KEY="$MF_FB_API_KEY" \
+            --dart-define=MF_FB_APP_ID="$MF_FB_APP_ID" \
+            --dart-define=MF_FB_SENDER_ID="$MF_FB_SENDER_ID" \
+            --dart-define=MF_FB_PROJECT_ID="$MF_FB_PROJECT_ID"
+    artifacts:
+      - build/app/outputs/bundle/release/*.aab
+    # 구글 플레이 자동 올리기는 아직 넣지 않는다 — 새 앱의 첫 aab는 Play Console에서 직접 올려야 하고,
+    # 자동 올리기에는 서비스 계정 키가 필요하다(개발마스터 준비물). 첫 올리기 뒤 publishing.google_play(track: alpha)를 더한다.

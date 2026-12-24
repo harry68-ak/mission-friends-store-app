@@ -1,0 +1,38 @@
+name: missionfriends
+description: "미션프랜즈 — 스토어 앱(Flutter 껍데기 + 웹 화면, 통화·울림은 Flutter)"
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.14.0
+
+# 판 고르는 규칙(스파이크 저장소 docs/SPIKE_PLAN.md 3-1과 같음): 설치하는 날 기준 공개 7일 이상 지난 판 중 가장 새 판,
+# ^ 없이 정확한 판으로 고정. 하위 패키지까지 pubspec.lock에서 공개일을 확인하고 7일이 안 된 것은 dependency_overrides로 그 전 판에.
+# 2026-12-24 설치(기준 12-17 이전 공개). 확인 결과는 docs/APP_PLAN.md 3장.
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: 1.14.0
+  webview_flutter: 4.14.1
+  webview_flutter_android: 4.14.1
+  webview_flutter_wkwebview: 3.27.2
+  livekit_client: 2.15.0
+  flutter_callkit_incoming: 3.1.6
+  firebase_core: 5.3.0
+  firebase_messaging: 17.2.0
+  permission_handler: 13.1.1
+  image_picker: 1.2.4
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: 6.0.0
+
+flutter:
+  uses-material-design: true
+
+# 하위 패키지 중 공개 7일이 안 된 판을 그 전 판으로 고정(2026-12-24 확인, 기준 12-17 이전 공개)
+dependency_overrides:
+  archive: 4.7.1
+  dart_webrtc: 1.9.0
+  image_picker_android: 0.8.13+25

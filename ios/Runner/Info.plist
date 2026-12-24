@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CADisableMinimumFrameDurationOnPhone</key>
+	<true/>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>$(DEVELOPMENT_LANGUAGE)</string>
+	<key>CFBundleDisplayName</key>
+	<string>미션프랜즈</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>missionfriends</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(FLUTTER_BUILD_NAME)</string>
+	<key>CFBundleSignature</key>
+	<string>????</string>
+	<key>CFBundleVersion</key>
+	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<key>LSRequiresIPhoneOS</key>
+	<true/>
+	<!-- 장면(UIScene) 방식을 쓰지 않는다 — 스파이크(잠긴 채 VoIP 푸시로 켜질 때 확인된 모양)와 같게. 이유·다시 볼 조건: AppDelegate.swift 머리말,
+	     docs/APP_PLAN.md 7장(스파이크 8-2 13번 — UIScene으로 옮기면 잠긴 VoIP 울림을 다시 시험). -->
+	<!-- 백그라운드: voip(울림), remote-notification(알림), audio(통화 중 다른 앱으로 가도 소리 유지 — 스파이크 아이패드 확인) -->
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+		<string>voip</string>
+		<string>remote-notification</string>
+	</array>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>수업 통화에서 목소리를 상대에게 보내려고 마이크를 씁니다. / ใช้ไมโครโฟนเพื่อส่งเสียงในการโทรเรียน</string>
+	<key>NSCameraUsageDescription</key>
+	<string>수업 통화에서 얼굴을 상대에게 보여 주려고 카메라를 씁니다. / ใช้กล้องเพื่อแสดงหน้าในการโทรเรียน</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>통화 중 대화방에 사진을 보내려고 사진을 고릅니다. / เลือกรูปเพื่อส่งในห้องแชทระหว่างการโทร</string>
+	<!-- 암호화: 표준 HTTPS·WebRTC만 써서 수출 규정 면제 — TestFlight 업로드마다 묻는 질문을 건너뛴다(스파이크와 같음) -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<key>UIApplicationSupportsIndirectInputEvents</key>
+	<true/>
+	<key>UILaunchStoryboardName</key>
+	<string>LaunchScreen</string>
+	<key>UIMainStoryboardFile</key>
+	<string>Main</string>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+	</array>
+	<key>UISupportedInterfaceOrientations~ipad</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationPortraitUpsideDown</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+</dict>
+</plist>
