@@ -60,8 +60,8 @@ workflows:
         auth: integration
         # submit_to_testflight는 넣지 않는다(기본 false) — 내부 시험은 베타 심사 없이 내부 그룹에서 바로 쓴다
 
-  android-closed-test:
-    name: Android — 비공개 테스트용 aab
+  android-internal-test:
+    name: Android — 내부 테스트용 aab(첫 aab는 Play Console 내부 테스트 트랙에 직접 올림)
     max_build_duration: 60
     instance_type: linux_x2
     environment:
@@ -90,5 +90,5 @@ workflows:
             --dart-define=MF_FB_PROJECT_ID="$MF_FB_PROJECT_ID"
     artifacts:
       - build/app/outputs/bundle/release/*.aab
-    # 구글 플레이 자동 올리기는 아직 넣지 않는다 — 새 앱의 첫 aab는 Play Console에서 직접 올려야 하고,
-    # 자동 올리기에는 서비스 계정 키가 필요하다(개발마스터 준비물). 첫 올리기 뒤 publishing.google_play(track: alpha)를 더한다.
+    # 구글 플레이 자동 올리기는 아직 넣지 않는다 — 새 앱의 첫 aab는 Play Console 내부 테스트 트랙에 직접 올려야 하고(2026-12-25 개발마스터: 비공개 테스트보다 내부 테스트 먼저),
+    # 자동 올리기에는 서비스 계정 키가 필요하다(개발마스터 준비물). 첫 올리기 뒤 publishing.google_play(track: internal)를 더한다.

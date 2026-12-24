@@ -17,7 +17,7 @@ lib/
   call/                    call_controller(LiveKit 통화) · call_rules(시험되는 규칙) · call_screen(S02~S08)
 android/…/MainApplication.kt  깨우기 잠금 15초·알림 종류     MainActivity.kt  쿠키·바깥 주소·깨우기 잠금 통로
 ios/Runner/AppDelegate.swift  VoIP→CallKit·일반 알림·쿠키·id로 끝내기·다시 걸기 무시
-codemagic.yaml             iOS TestFlight 내부 시험 · 안드로이드 비공개 테스트 aab
+codemagic.yaml             iOS TestFlight 내부 시험 · 안드로이드 내부 테스트 aab(그 뒤 비공개 테스트)
 ```
 
 ## 2. F3 결정(2026-12-24 — 둘 다 되돌리기 쉬움, 추천안으로 진행)
