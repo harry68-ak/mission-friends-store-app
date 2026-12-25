@@ -63,7 +63,7 @@ workflows:
   android-internal-test:
     name: Android — 내부 테스트용 aab(첫 aab는 Play Console 내부 테스트 트랙에 직접 올림)
     max_build_duration: 60
-    instance_type: linux_x2
+    instance_type: mac_mini_m2
     environment:
       flutter: 3.50.1
       java: 17
