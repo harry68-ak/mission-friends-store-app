@@ -35,10 +35,10 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
-        <!-- 서버가 알림 종류를 적지 않은 FCM 알림은 "메시지·수업 알림"으로(울림은 울림 패키지가 따로 만든 "수업 통화 울림") -->
+        <!-- 서버가 알림 종류를 적지 않은 FCM 알림도 "미션프랜즈 알림"(위쪽에, 2026-12-26 결정 4)으로(울림은 울림 패키지가 따로 만든 "수업 통화 울림") -->
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"
-            android:value="mf_message" />
+            android:value="mf_notice" />
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data
