@@ -143,6 +143,7 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
     // 방에 들어갈 때 자료를 미리 받아 둔다(S06). 같은 쿠키 저장소라 따로 로그인하지 않는다.
     _panelWeb = buildWebController(origin: origin, onMessage: widget.coordinator.onWebMessage)
       ..loadRequest(origin.resolve(panelPath(c.ctx.classSessionId, message: false)));
+    widget.coordinator.panelWeb = _panelWeb; // 칸 안 대화방의 파일 열기 실패 알림(2026-12-27 C)
   }
 
   Future<void> _enter() async {
@@ -206,6 +207,7 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
     _clockTick?.cancel();
     unawaited(_keepScreenOn(false));
     widget.coordinator.closePanel = null;
+    if (identical(widget.coordinator.panelWeb, _panelWeb)) widget.coordinator.panelWeb = null;
     unawaited(_stopPreview());
     super.dispose();
   }

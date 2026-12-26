@@ -2,6 +2,7 @@ import CallKit
 import Flutter
 import Intents
 import PushKit
+import QuickLook
 import UIKit
 import UserNotifications
 import WebKit
@@ -16,6 +17,8 @@ import flutter_callkit_incoming
 ///   (HYPOTHESIS — 스파이크 저장소 cb906f3 AppDelegate 머리말). 스파이크에서 확인된 대로 앱 시작 때 플러그인을 등록한다.
 ///   UIScene으로 옮기는 것은 Flutter가 필수로 바꿀 때 — 옮기면 잠긴 VoIP 울림을 다시 시험(스파이크 8-2 13번).
 /// - 통로: mf/push(일반 알림 토큰·VoIP 토큰·알림 누름), mf/system(바깥 주소 열기·통화 id로 끝내기·화면 켜짐 유지·알림 허용 상태·알림 설정 열기), mf/cookies(WebView 쿠키 저장소).
+/// - 🔄대화방 파일(2026-12-27 C): mf/system cacheDir(받을 임시 폴더)·openFile(받은 파일을 휴대폰 기본 미리보기 QuickLook으로 — 공유 버튼으로 다른 앱에서도 열 수 있음).
+///   파일 고르기는 WKWebView가 <input type=file>의 형식 목록으로 기본 파일 고르기를 스스로 연다(앱 코드 없음).
 /// 토큰·쿠키·입장권 값은 기록에 남기지 않는다.
 @main
 @objc class AppDelegate: FlutterAppDelegate, PKPushRegistryDelegate {
@@ -25,6 +28,8 @@ import flutter_callkit_incoming
   private var dartReady = false
   private var launchNotification: [String: Any]?
   private let callController = CXCallController()
+  /// 미리보기가 떠 있는 동안 보여 줄 파일(QLPreviewController의 dataSource는 약한 참조라 여기서 붙잡는다)
+  private let filePreview = FilePreviewSource()
 
   /// 플러그인이 없을 때(위 HYPOTHESIS가 틀렸을 때)도 CallKit에 알리기 위한 예비 공급자 — 알리지 않으면 시스템이 앱을 끝낸다.
   private lazy var fallbackProvider: CXProvider = {
@@ -107,6 +112,10 @@ import flutter_callkit_incoming
           let ok = s.authorizationStatus == .authorized || s.authorizationStatus == .provisional || s.authorizationStatus == .ephemeral
           DispatchQueue.main.async { result(ok) }
         }
+      case "cacheDir":
+        result(NSTemporaryDirectory())
+      case "openFile":
+        result(self?.openFile(path: args?["path"] as? String ?? "") ?? false)
       case "openNotificationSettings":
         // 이 앱의 알림 설정(iOS 16+) — 그 전 판은 이 앱 설정 화면
         var s = UIApplication.openSettingsURLString
@@ -271,6 +280,27 @@ import flutter_callkit_incoming
     }
     return super.application(application, continue: userActivity, restorationHandler: restorationHandler)
   }
+
+  // MARK: 대화방 파일
+
+  /// 앱 임시 폴더의 mf_files 아래 파일만 연다(Flutter coordinator가 받은 곳). 미리보기를 띄우면 true.
+  private func openFile(path: String) -> Bool {
+    let root = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("mf_files").standardizedFileURL.path
+    let url = URL(fileURLWithPath: path).standardizedFileURL
+    guard url.path.hasPrefix(root + "/"), FileManager.default.fileExists(atPath: url.path) else { return false }
+    guard let top = topViewController() else { return false }
+    filePreview.url = url
+    let preview = QLPreviewController()
+    preview.dataSource = filePreview
+    top.present(preview, animated: true)
+    return true
+  }
+
+  private func topViewController() -> UIViewController? {
+    var vc = window?.rootViewController
+    while let next = vc?.presentedViewController { vc = next }
+    return vc
+  }
 }
 
 /// 이 주소로 보낼 쿠키인가(도메인·경로·https 전용·만료). WKHTTPCookieStore에는 "주소로 고르기"가 없어 직접 거른다.
@@ -285,5 +315,16 @@ enum CookieMatch {
     let path = url.path.isEmpty ? "/" : url.path
     let pathOk = c.path == "/" || path == c.path || path.hasPrefix(c.path.hasSuffix("/") ? c.path : c.path + "/")
     return domainOk && pathOk
+  }
+}
+
+/// QuickLook 미리보기에 파일 하나를 주는 부품(대화방 파일 — 2026-12-27 C)
+final class FilePreviewSource: NSObject, QLPreviewControllerDataSource {
+  var url: URL?
+
+  func numberOfPreviewItems(in controller: QLPreviewController) -> Int { url == nil ? 0 : 1 }
+
+  func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem {
+    (url ?? URL(fileURLWithPath: "/")) as NSURL
   }
 }

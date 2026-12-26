@@ -7,12 +7,15 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.provider.OpenableColumns
 import android.provider.Settings
 import android.view.WindowManager
 import android.webkit.CookieManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
+import java.util.UUID
 
 /**
  * Flutter ↔ 안드로이드 통로 두 개.
@@ -21,10 +24,13 @@ import io.flutter.plugin.common.MethodChannel
  * - mf/system: 바깥 주소를 휴대폰 브라우저로 열기, 깨우기 잠금 풀기, 통화 화면 켜짐 유지(keepScreenOn), 알림 허용 상태·알림 설정 열기
  *   (앱 메뉴 알림 칸 — 2026-12-26 3-2), 앱이 앞에 있을 때 온 알림을 위쪽 알림으로 띄우기(showNotice — 3-3)와 그 알림을 눌렀을 때
  *   열 경로를 Flutter로 넘기기(openPath). 경로는 Flutter가 다시 거른다(bridge.dart safePathOf).
+ *   🔄대화방 파일(2026-12-27 C): pickDocument(휴대폰의 기본 문서 고르기 ACTION_OPEN_DOCUMENT — 저장소 전체 권한 없음, 고른 파일을 앱 임시 폴더에 복사),
+ *   openFile(앱 임시 폴더의 받은 파일을 MfFileProvider 주소로 다른 앱에 넘김), cacheDir(받을 폴더).
  */
 class MainActivity : FlutterActivity() {
     private var systemChannel: MethodChannel? = null
     private var pendingPath: String? = null
+    private var pendingPick: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -89,6 +95,9 @@ class MainActivity : FlutterActivity() {
                     showNotice(call.argument<String>("title") ?: "", call.argument<String>("body") ?: "", call.argument<String>("path"))
                     result.success(null)
                 }
+                "cacheDir" -> result.success(cacheDir.absolutePath)
+                "pickDocument" -> pickDocument(call.argument<List<String>>("mimes") ?: emptyList(), result)
+                "openFile" -> result.success(openFile(call.argument<String>("path") ?: "", call.argument<String>("mime") ?: ""))
                 "takePendingPath" -> {
                     result.success(pendingPath)
                     pendingPath = null
@@ -122,6 +131,101 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    /** 문서 하나 고르기 — 고르면 앱 임시 폴더(picked)에 복사한 파일 경로, 안 고르면 null. 앞의 고르기가 끝나지 않았으면 그것을 null로 끝낸다. */
+    private fun pickDocument(mimes: List<String>, result: MethodChannel.Result) {
+        pendingPick?.success(null)
+        pendingPick = result
+        val types = mimes.filter { MfFileProvider.mimeOf("x." + extOf(it)) == it }.ifEmpty { ALL_DOC_MIMES }
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType(if (types.size == 1) types[0] else "*/*")
+            .putExtra(Intent.EXTRA_MIME_TYPES, types.toTypedArray())
+            .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, false)
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, REQ_PICK_DOCUMENT)
+        } catch (_: ActivityNotFoundException) {
+            pendingPick = null
+            result.success(null)
+        }
+    }
+
+    @Deprecated("FlutterActivity가 Activity를 그대로 써서 결과도 이 길로 받는다")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQ_PICK_DOCUMENT) return
+        val result = pendingPick ?: return
+        pendingPick = null
+        val uri = data?.data
+        if (resultCode != RESULT_OK || uri == null) {
+            result.success(null)
+            return
+        }
+        // 복사는 뒤에서(10MB까지 — 넘으면 상한 + 1바이트에서 멈춰, 웹이 크기를 보고 "10MB까지 보낼 수 있어요"를 띄운다)
+        Thread {
+            val path = try {
+                copyPicked(uri)
+            } catch (_: Exception) {
+                null
+            }
+            runOnUiThread { result.success(path) }
+        }.start()
+    }
+
+    private fun copyPicked(uri: Uri): String? {
+        var name = "file"
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst() && !c.isNull(0)) name = c.getString(0)
+        }
+        name = name.replace(Regex("[\\u0000-\\u001f\\u007f/\\\\:*?\"<>|]"), "").trim().ifEmpty { "file" }.take(120)
+        val dir = File(File(cacheDir, "picked"), UUID.randomUUID().toString())
+        File(cacheDir, "picked").deleteRecursively() // 앞서 고른 파일은 이미 웹이 읽었다
+        dir.mkdirs()
+        val out = File(dir, name)
+        contentResolver.openInputStream(uri)?.use { input ->
+            out.outputStream().use { o ->
+                val buf = ByteArray(64 * 1024)
+                var total = 0L
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    val room = (MAX_PICK_BYTES + 1 - total).toInt()
+                    if (room <= 0) break
+                    o.write(buf, 0, minOf(n, room))
+                    total += minOf(n, room)
+                }
+            }
+        } ?: return null
+        return out.absolutePath
+    }
+
+    /** 받은 파일을 다른 앱으로 — 앱 임시 폴더 mf_files 아래 파일만. 열 앱이 없으면 false(웹에 "열지 못했어요"). */
+    private fun openFile(path: String, mime: String): Boolean {
+        val root = MfFileProvider.rootOf(cacheDir)
+        val f = File(path).canonicalFile
+        if (!f.path.startsWith(root.path + File.separator) || !f.isFile || MfFileProvider.mimeOf(f.name) != mime) return false
+        val builder = Uri.Builder().scheme("content").authority("$packageName.mffiles")
+        f.relativeTo(root).path.split(File.separator).forEach { builder.appendPath(it) }
+        val view = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(builder.build(), mime)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        return try {
+            startActivity(view)
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        }
+    }
+
+    private fun extOf(mime: String): String = when (mime) {
+        "application/pdf" -> "pdf"
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document" -> "docx"
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation" -> "pptx"
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" -> "xlsx"
+        else -> ""
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         deliverPath(intent)
@@ -153,5 +257,14 @@ class MainActivity : FlutterActivity() {
 
     companion object {
         private const val EXTRA_PATH = "mf_open_path"
+        private const val REQ_PICK_DOCUMENT = 4101
+        /** 웹 MESSAGE_FILE_LIMITS.maxBytes와 같은 값(넘는 파일은 상한 + 1바이트까지만 복사 — 웹이 크기로 막는다) */
+        private const val MAX_PICK_BYTES = 10L * 1024 * 1024
+        private val ALL_DOC_MIMES = listOf(
+            "application/pdf",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
     }
 }

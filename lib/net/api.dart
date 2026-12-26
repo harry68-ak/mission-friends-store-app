@@ -96,6 +96,53 @@ class Api {
   }
 }
 
+/// 파일 받기 결과(2026-12-27 C 메신저 파일) — 0 = 서버에 닿지 못함, 200이면 file에 다 받음.
+class DownloadResult {
+  const DownloadResult(this.status, [this.file]);
+  final int status;
+  final File? file;
+  bool get ok => status == 200 && file != null;
+}
+
+extension ApiDownload on Api {
+  /// GET [path]를 같은 쿠키로 받아 [target]에 쓴다(흘려 받기 — 10MB 파일을 메모리에 다 올리지 않음).
+  /// [maxBytes]를 넘으면 멈추고 지운다(서버 상한과 같은 값 — 터무니없는 응답으로 저장 공간을 채우지 않게). 실패하면 받던 파일을 지운다.
+  Future<DownloadResult> downloadTo(String path, File target, {required int maxBytes, Duration timeout = const Duration(seconds: 60)}) async {
+    final origin = _origin;
+    if (origin == null) return const DownloadResult(0);
+    final url = origin.resolve(path);
+    IOSink? sink;
+    try {
+      final req = await _client.getUrl(url).timeout(Api.timeout);
+      req.followRedirects = false;
+      req.headers.set(HttpHeaders.userAgentHeader, Api.userAgent);
+      final cookie = await _cookies.cookieHeader(url);
+      if (cookie.isNotEmpty) req.headers.set(HttpHeaders.cookieHeader, cookie);
+      final res = await req.close().timeout(Api.timeout);
+      await _cookies.saveSetCookies(url, res.headers[HttpHeaders.setCookieHeader] ?? const <String>[]);
+      if (res.statusCode != 200) {
+        await res.drain<void>();
+        return DownloadResult(res.statusCode);
+      }
+      await target.parent.create(recursive: true);
+      sink = target.openWrite();
+      var got = 0;
+      await for (final chunk in res.timeout(timeout)) {
+        got += chunk.length;
+        if (got > maxBytes) throw const HttpException('too_large');
+        sink.add(chunk);
+      }
+      await sink.close();
+      sink = null;
+      return DownloadResult(200, target);
+    } on Exception {
+      await sink?.close();
+      if (await target.exists()) await target.delete();
+      return const DownloadResult(0);
+    }
+  }
+}
+
 Map<String, Object?>? decodeBody(String text) {
   if (text.isEmpty) return null;
   try {

@@ -127,6 +127,36 @@ class Coordinator {
         unawaited(sendPushState());
       case OpenNotificationSettingsMessage():
         unawaited(_system.invokeMethod<void>('openNotificationSettings').catchError((Object _) {}));
+      case OpenFileMessage():
+        unawaited(_openFile(m));
+    }
+  }
+
+  /// 통화 중 칸(S06)의 웹 — 칸 안 대화방에서 누른 파일이 열리지 않으면 그 칸에도 알린다(call_screen이 넣고 뺀다).
+  WebViewController? panelWeb;
+
+  /// 대화방 파일 열기(2026-12-27 C) — 같은 쿠키로 앱 임시 폴더에 받은 뒤 휴대폰의 기본 앱으로(안드로이드: 앱 안 파일 제공 부품 + 보기 요청,
+  /// 아이폰: 미리보기). 받기·열기가 안 되면 웹에 fileOpenFailed. 받은 파일은 다음 열기 때 지운다(임시 폴더 — 휴대폰이 정리해도 됨).
+  Future<void> _openFile(OpenFileMessage m) async {
+    var ok = false;
+    try {
+      // 받을 곳 = 앱 임시 폴더의 mf_files(안드로이드 MfFileProvider가 이 폴더만 넘긴다). 네이티브가 모르면 dart 임시 폴더
+      final base = await _system.invokeMethod<String>('cacheDir').catchError((Object _) => null) ?? Directory.systemTemp.path;
+      final dir = Directory('${base.replaceFirst(RegExp(r'/+$'), '')}/mf_files');
+      if (await dir.exists()) await dir.delete(recursive: true);
+      final target = File('${dir.path}/${m.messageId}/${m.fileName}');
+      final r = await api.downloadTo('/api/messages/file?messageId=${m.messageId}', target, maxBytes: messageFileMaxBytes);
+      if (r.ok) ok = await _system.invokeMethod<bool>('openFile', {'path': target.path, 'mime': fileMimes[m.fileType]}) ?? false;
+    } on MissingPluginException {
+      ok = false;
+    } on PlatformException {
+      ok = false;
+    } on FileSystemException {
+      ok = false;
+    }
+    if (ok) return;
+    for (final c in [web, panelWeb]) {
+      if (c != null) unawaited(sendToWeb(c, fileOpenFailedEvent(m.messageId)).catchError((Object _) {}));
     }
   }
 

@@ -52,6 +52,38 @@ class OpenNotificationSettingsMessage extends WebMessage {
   const OpenNotificationSettingsMessage();
 }
 
+/// 대화방 파일을 누름(2026-12-27 C) — 앱이 /api/messages/file?messageId=를 같은 로그인 쿠키로 받아 휴대폰의 기본 앱으로 연다.
+/// 웹은 주소·경로를 넘기지 않는다(번호·이름·형식만). 이름은 저장할 때 쓰는 이름이라 여기서 다시 거른다.
+class OpenFileMessage extends WebMessage {
+  const OpenFileMessage({required this.messageId, required this.fileName, required this.fileType});
+  final String messageId;
+  final String fileName;
+  final String fileType;
+}
+
+/// 받는 형식(웹 src/lib/constants.ts MESSAGE_FILE_TYPES와 같은 값 — 바꾸면 둘 다)
+const fileMimes = {
+  'pdf': 'application/pdf',
+  'docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  'xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+};
+
+/// 메신저 파일 상한(웹 MESSAGE_FILE_LIMITS.maxBytes와 같은 값)
+const messageFileMaxBytes = 10 * 1024 * 1024;
+
+/// 저장할 이름 — 경로·예약 글자·제어 문자를 빼고 120자 안에서, 끝은 판정된 형식으로. 비면 "file.형식".
+String safeFileNameOf(Object? v, String type) {
+  final raw = v is String ? v : '';
+  var base = raw.replaceAll(RegExp(r'[\u0000-\u001f\u007f/\\:*?"<>|]'), '').trim();
+  base = base.replaceFirst(RegExp(r'\.[A-Za-z0-9]+$'), '').trim().replaceFirst(RegExp(r'^\.+'), '');
+  if (base.isEmpty) base = 'file';
+  final room = 120 - type.length - 1;
+  final runes = base.runes.toList();
+  if (runes.length > room) base = String.fromCharCodes(runes.take(room));
+  return '$base.$type';
+}
+
 final _uuid = RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$');
 
 String? uuidOf(Object? v) {
@@ -106,6 +138,11 @@ WebMessage? parseWebMessage(String raw) {
       return const AskPushStateMessage();
     case 'openNotificationSettings':
       return const OpenNotificationSettingsMessage();
+    case 'openFile':
+      final id = uuidOf(j['messageId']);
+      final type = j['fileType'];
+      if (id == null || type is! String || !fileMimes.containsKey(type)) return null;
+      return OpenFileMessage(messageId: id, fileName: safeFileNameOf(j['fileName'], type), fileType: type);
   }
   return null;
 }
@@ -124,6 +161,9 @@ String appEventScript(Map<String, Object?> detail) {
 Map<String, Object?> tokensRemovedEvent() => {'type': 'tokensRemoved'};
 
 /// 휴대폰 알림 허용 상태(웹 src/lib/app/appBridge.ts AppEvent pushState)
+/// 파일 열기가 안 됨(받기 실패·열 앱 없음 — 웹 AppEvent fileOpenFailed)
+Map<String, Object?> fileOpenFailedEvent(String messageId) => {'type': 'fileOpenFailed', 'messageId': messageId};
+
 Map<String, Object?> pushStateEvent({required bool granted}) => {'type': 'pushState', 'granted': granted};
 
 Map<String, Object?> afterCallEvent(String classSessionId, AfterCallAction action) =>

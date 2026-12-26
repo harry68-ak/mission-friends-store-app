@@ -39,6 +39,12 @@
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"
             android:value="mf_notice" />
+        <!-- 대화방 파일을 다른 앱(PDF·오피스 보기)에 넘기는 읽기 전용 제공 부품(2026-12-27 C) — 밖에 공개하지 않고 보기 요청의 한 번 허락으로만 열림 -->
+        <provider
+            android:name=".MfFileProvider"
+            android:authorities="${applicationId}.mffiles"
+            android:exported="false"
+            android:grantUriPermissions="true" />
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data
