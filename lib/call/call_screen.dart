@@ -2,6 +2,7 @@
 // 화면정의서 통화·메신저 v1.0 2장. 녹화·화면 공유·필터 없음(S05).
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:livekit_client/livekit_client.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -46,13 +47,52 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
   bool _ringing = false;
   String? _quality;
 
+  /// [부르기] 다음 시각(서버 /api/call/ring-status — 3-4). null = 아직 모름(누를 수 있게 둔다).
+  RingStatus? _ringStatus;
+
+  /// 혼자 기다리는 동안 1초마다 다시 그린다 — 시작 시각이 되면 [부르기]가 저절로 나오고 남은 시간이 줄어든다(2-2·3-4).
+  /// 전에는 끝나기 안내·통화 분이 바뀔 때만 다시 그려, 혼자 기다리면 시작 시각이 지나도 "○○:○○이 되면"에 멈췄다.
+  Timer? _clockTick;
+
+  /// 통화 끝 화면의 분 — 수업 전체 합계(서버 /api/call/talk-time, 2-3). 못 받으면 앱이 센 값.
+  int? _serverMinutes;
+  CallPhase? _lastPhase;
+
+  static const _system = MethodChannel('mf/system');
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     c.addListener(_onChange);
     widget.coordinator.closePanel = () => setState(() => _panel = _Panel.none);
+    // 통화 화면에 있는 동안 화면이 저절로 꺼지지 않게(두 OS — 2-1). 나갈 때(dispose) 푼다.
+    unawaited(_keepScreenOn(true));
+    _clockTick = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted && c.phase == CallPhase.waiting) setState(() {});
+    });
     unawaited(_start());
+  }
+
+  Future<void> _keepScreenOn(bool on) async {
+    try {
+      await _system.invokeMethod<void>('keepScreenOn', {'on': on});
+    } on MissingPluginException {
+      // 통로 없음 — 그대로
+    } on PlatformException {
+      // 무시 — 화면 켜짐 유지는 보조 기능
+    }
+  }
+
+  Future<void> _loadRingStatus() async {
+    final s = await widget.coordinator.callApi.ringStatus(c.ctx.classSessionId);
+    if (mounted && s != null) setState(() => _ringStatus = s);
+  }
+
+  Future<void> _loadServerMinutes() async {
+    // 방을 나간 직후에는 서버의 "나감" 기록이 1~2초 늦게 닿을 수 있어 잠깐 기다렸다 묻는다.
+    await Future<void>.delayed(const Duration(seconds: 2));
+    final m = await widget.coordinator.callApi.talkMinutes(c.ctx.classSessionId);
+    if (mounted && m != null) setState(() => _serverMinutes = m);
   }
 
   Future<void> _start() async {
@@ -129,25 +169,42 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
       _ring = r;
       _ringing = false;
     });
+    // 누른 뒤 다음 시각을 다시 묻는다(불렀으면 2분 뒤, 기다려야 하면 그 시각)
+    unawaited(_loadRingStatus());
   }
 
   void _after(AfterCallAction a) => widget.coordinator.afterCall(c.ctx.classSessionId, a);
 
   void _onChange() {
+    final p = c.phase;
+    if (p != _lastPhase) {
+      _lastPhase = p;
+      if (p == CallPhase.waiting) unawaited(_loadRingStatus());
+      if (p == CallPhase.ended && c.everTogether) unawaited(_loadServerMinutes());
+    }
     if (mounted) setState(() {});
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState s) {
     if (c.room == null) return;
-    if (s == AppLifecycleState.paused) unawaited(widget.coordinator.callApi.event(c.ctx.classSessionId, CallEvent.backgrounded));
-    if (s == AppLifecycleState.resumed) unawaited(widget.coordinator.callApi.event(c.ctx.classSessionId, CallEvent.foregrounded));
+    if (s == AppLifecycleState.paused) {
+      c.onAppPaused();
+      unawaited(widget.coordinator.callApi.event(c.ctx.classSessionId, CallEvent.backgrounded));
+    }
+    if (s == AppLifecycleState.resumed) {
+      unawaited(widget.coordinator.callApi.event(c.ctx.classSessionId, CallEvent.foregrounded));
+      c.onAppResumed();
+      if (c.phase == CallPhase.waiting) unawaited(_loadRingStatus());
+    }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     c.removeListener(_onChange);
+    _clockTick?.cancel();
+    unawaited(_keepScreenOn(false));
     widget.coordinator.closePanel = null;
     unawaited(_stopPreview());
     super.dispose();
@@ -158,7 +215,10 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final inRoom = c.phase == CallPhase.waiting || c.phase == CallPhase.inCall || c.phase == CallPhase.partnerLeft || c.phase == CallPhase.reconnecting;
-    return PopScope(
+    // 통화 화면은 검은 바탕 — 맨 위 상태 표시줄(시각·배터리)을 밝은 글자로(3-1: 어두운 글자라 안 보였다)
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light.copyWith(statusBarColor: Colors.transparent),
+      child: PopScope(
       // 통화 중에는 뒤로 가기로 나가지 않는다(나가기 버튼으로만) — 칸이 열려 있으면 칸만 닫는다.
       canPop: !inRoom && _panel == _Panel.none,
       onPopInvokedWithResult: (didPop, _) {
@@ -176,6 +236,7 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
           },
         ),
       ),
+    ),
     );
   }
 
@@ -307,6 +368,7 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
   Widget _notices() {
     final lines = <String>[
       if (c.phase == CallPhase.reconnecting) t(T.reconnecting),
+      if (c.partnerLost && c.phase == CallPhase.inCall) t(T.partnerReconnecting, {'이름': c.ctx.partnerName}),
       if (c.weakConnection && c.phase == CallPhase.inCall) t(T.weakConnection),
       if (c.endNotice == EndNotice.fiveMin) t(T.fiveMinLeft),
       if (c.endNotice == EndNotice.oneMin) t(T.oneMinLeft),
@@ -346,11 +408,20 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
             ? _button(t(T.reschedule), () => _after(AfterCallAction.reschedule), primary: false)
             : _button(t(T.askHelp), () => _after(AfterCallAction.help), primary: false));
       } else {
-        if (r != null) children.add(_white(t(_ringNote(r.outcome)), size: 14));
+        // 다음에 누를 수 있는 시각(서버 값). 아직 그 전이면 버튼을 흐리게 하고 남은 시간을 보인다(3-4).
+        final next = _ringStatus?.nextAt;
+        final wait = next == null ? Duration.zero : next.difference(now);
+        final waiting = wait > Duration.zero;
+        if (waiting) {
+          children.add(_white(t(T.ringIn, {'남은': _leftText(wait)}), size: 14));
+        } else if (r != null) {
+          children.add(_white(t(_ringNote(r.outcome)), size: 14));
+        }
         children.add(const SizedBox(height: 8));
         // 남은 횟수는 서버가 알려 준 값만 보인다(B6 3번을 앱에 따로 두지 않음 — CLAUDE.md 6항). 처음 누르기 전에는 숫자 없이.
-        final label = r?.remaining == null ? t(T.ring).split(' · ').first : t(T.ring, {'n': '${r!.remaining}'});
-        children.add(_button(label.split('\n').first, _ringing ? null : _pressRing));
+        final remaining = _ringStatus?.remaining ?? r?.remaining;
+        final label = remaining == null ? t(T.ring).split(' · ').first : t(T.ring, {'n': '$remaining'});
+        children.add(_button(label.split('\n').first, _ringing || waiting ? null : _pressRing));
       }
       children.add(const SizedBox(height: 8));
       children.add(_button(t(T.missionView).split('\n').first, () => _openPanel(), primary: false));
@@ -367,8 +438,21 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
         RingOutcome.rung => T.ringSent,
         RingOutcome.wait => T.ringWait,
         RingOutcome.calleeHere => T.partnerHere.fill({'이름': c.ctx.partnerName}),
-        _ => T.ringUnavailable,
+        // 지금은 부를 수 없을 때 이유를 알 수 있게(3-4). 상대의 사정은 서버가 내보내지 않는다(unavailable 하나로 묶임).
+        RingOutcome.notInRoom => T.ringNotInRoom,
+        RingOutcome.notYet => T.ringBefore.fill({'시각': clockOf(c.ctx.startsAt, role)}),
+        RingOutcome.failed => T.ringFailed,
+        RingOutcome.limit => T.ringLimit.fill({'시각': clockOf(c.ctx.closesAt, role)}),
+        RingOutcome.unavailable => T.ringUnavailableWhy,
       };
+
+  /// "1분 20초"·"40초" — 학생 태국어 줄은 นาที·วินาที
+  String _leftText(Duration d) {
+    final s = (d.inMilliseconds / 1000).ceil();
+    final m = s ~/ 60, r = s % 60;
+    if (role == Role.student) return m > 0 ? (r > 0 ? '$m นาที $r วินาที' : '$m นาที') : '$r วินาที';
+    return m > 0 ? (r > 0 ? '$m분 $r초' : '$m분') : '$r초';
+  }
 
   Widget _controls() => Container(
         color: Colors.black45,
@@ -437,7 +521,9 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
 
   // S08 — 통화 뒤
   Widget _afterView() {
-    final n = '${c.minutes}';
+    // 수업 전체 합계(서버) — 방이 다시 열려 두 번 들어간 수업도 합(2-3). 받기 전·못 받으면 앱이 센 값.
+    final minutes = _serverMinutes ?? c.minutes;
+    final n = '$minutes';
     final teacher = role == Role.volunteer;
     final children = <Widget>[const SizedBox(height: 40)];
     if (c.endedByHold) {
@@ -470,13 +556,15 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
           for (final q in [('good', T.good), ('okay', T.okay), ('bad', T.bad)])
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: ChoiceChip(label: Text(t(q.$2).split('\n').first), selected: _quality == q.$1, onSelected: (_) => setState(() => _quality = q.$1)),
+              // 학생은 한·태 두 줄(3-6)
+              child: ChoiceChip(label: Text(t(q.$2), textAlign: TextAlign.center), selected: _quality == q.$1, onSelected: (_) => setState(() => _quality = q.$1)),
             ),
         ]))
         ..add(const SizedBox(height: 20));
       if (teacher) {
         children
-          ..add(_white(t(T.recordPrefilled, {'n': n}), size: 14))
+          // 정책 B10: 10분 이상일 때만 수업 기록에 미리 채운다 — 10분 미만이면 "미리 들어가 있어요"라고 말하지 않는다(2-3)
+          ..add(_white(minutes >= 10 ? t(T.recordPrefilled, {'n': n}) : t(T.recordWrite), size: 14))
           ..add(const SizedBox(height: 12))
           ..add(_button(t(T.writeRecord), () => _after(AfterCallAction.record)))
           ..add(const SizedBox(height: 8))
@@ -491,7 +579,14 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
         ..add(const SizedBox(height: 24))
         ..add(TextButton(
           onPressed: () => _after(AfterCallAction.report),
-          child: Text('${t(T.anythingWrong)} [${T.report.forRole(role).split('\n').first}]', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70)),
+          // 학생은 한·태(3-6) — "불편한 일이 있었나요? [신고]" / 태국어 줄
+          child: Text(
+            role == Role.student
+                ? '${T.anythingWrong.ko} [${T.report.ko}]\n${T.anythingWrong.th} [${T.report.th}]'
+                : '${T.anythingWrong.ko} [${T.report.ko}]',
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: Colors.white70),
+          ),
         ));
     }
     return ListView(padding: const EdgeInsets.all(24), children: children);

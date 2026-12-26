@@ -42,6 +42,16 @@ class ReportedMessage extends WebMessage {
   final String classSessionId;
 }
 
+/// 앱 메뉴 알림 칸이 휴대폰 알림 허용 상태를 묻는다(2026-12-26 3-2) — 앱은 pushStateEvent로 답한다.
+class AskPushStateMessage extends WebMessage {
+  const AskPushStateMessage();
+}
+
+/// 앱 메뉴 알림 칸을 누름 — 휴대폰의 이 앱 알림 설정을 연다(켜고 끄기는 휴대폰 설정에서).
+class OpenNotificationSettingsMessage extends WebMessage {
+  const OpenNotificationSettingsMessage();
+}
+
 final _uuid = RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$');
 
 String? uuidOf(Object? v) {
@@ -92,6 +102,10 @@ WebMessage? parseWebMessage(String raw) {
     case 'reported':
       final id = uuidOf(j['classSessionId']);
       return id == null ? null : ReportedMessage(id);
+    case 'askPushState':
+      return const AskPushStateMessage();
+    case 'openNotificationSettings':
+      return const OpenNotificationSettingsMessage();
   }
   return null;
 }
@@ -108,6 +122,9 @@ String appEventScript(Map<String, Object?> detail) {
 
 /// 로그아웃 전 토큰 지우기를 마침(웹이 기다림 — 웹 src/lib/app/appBridge.ts notifyAppBeforeLogout)
 Map<String, Object?> tokensRemovedEvent() => {'type': 'tokensRemoved'};
+
+/// 휴대폰 알림 허용 상태(웹 src/lib/app/appBridge.ts AppEvent pushState)
+Map<String, Object?> pushStateEvent({required bool granted}) => {'type': 'pushState', 'granted': granted};
 
 Map<String, Object?> afterCallEvent(String classSessionId, AfterCallAction action) =>
     {'type': 'afterCall', 'classSessionId': classSessionId, 'action': action.name};

@@ -38,12 +38,18 @@ class MainApplication : Application() {
         val message = NotificationChannel(CHANNEL_MESSAGE, "메시지·수업 알림", NotificationManager.IMPORTANCE_DEFAULT)
         message.description = "새 메시지, 수업 10분 전, 상대가 기다림 등"
         nm.createNotificationChannel(message)
+        // 앱을 쓰는 중에 온 알림 — 위쪽에 소리와 함께(2026-12-26 3-3: 기본 중요도라 아래 검은 줄로만 잠깐 보였다).
+        // 알림 종류의 중요도는 만든 뒤 앱이 올릴 수 없어(안드로이드 규칙) 새 종류로 둔다. 앱 밖에서 온 알림은 그대로 mf_message.
+        val notice = NotificationChannel(CHANNEL_NOTICE, "앱 사용 중 알림", NotificationManager.IMPORTANCE_HIGH)
+        notice.description = "앱을 쓰는 중에 온 메시지·수업 알림"
+        nm.createNotificationChannel(notice)
     }
 
     companion object {
         private const val TAG = "MF_APP"
         private const val WAKE_MS = 15_000L
         const val CHANNEL_MESSAGE = "mf_message"
+        const val CHANNEL_NOTICE = "mf_notice"
 
         @Volatile
         private var wakeLock: PowerManager.WakeLock? = null

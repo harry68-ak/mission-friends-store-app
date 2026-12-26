@@ -2,10 +2,12 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import '../call/call_controller.dart';
+import '../call/call_rules.dart';
 import '../call/call_screen.dart';
 import '../incoming/ring_service.dart';
 import '../net/api.dart';
@@ -28,7 +30,34 @@ class Coordinator {
   final navigatorKey = GlobalKey<NavigatorState>();
   final notices = StreamController<String?>.broadcast();
 
-  late final PushService push = PushService(api, onOpenPath: openPath, onForegroundNotice: (title, _) => notices.add(title));
+  late final PushService push = PushService(api, onOpenPath: openPath, onForegroundNotice: _onForegroundNotice);
+
+  static const _system = MethodChannel('mf/system');
+
+  /// 앱이 앞에 있을 때 온 알림(3-3). 안드로이드는 휴대폰 위쪽 알림(소리 포함)으로 띄우고 누르면 그 화면으로(MainActivity showNotice).
+  /// 통로가 없으면(예전 네이티브) 화면 아래 짧은 안내로.
+  void _onForegroundNotice(String? title, String? body, String? path) {
+    if (Platform.isAndroid) {
+      unawaited(_system.invokeMethod<void>('showNotice', {'title': title ?? '', 'body': body ?? '', 'path': path}).catchError((Object _) => notices.add(title)));
+      return;
+    }
+    notices.add(title);
+  }
+
+  /// 휴대폰 알림 허용 상태를 웹(앱 메뉴 알림 칸)에 알린다 — 웹이 물을 때와 앱이 앞으로 돌아올 때(설정에서 바꾸고 돌아옴).
+  Future<void> sendPushState() async {
+    final c = web;
+    if (c == null) return;
+    bool? granted;
+    try {
+      granted = await _system.invokeMethod<bool>('notificationsEnabled');
+    } on MissingPluginException {
+      return;
+    } on PlatformException {
+      return;
+    }
+    if (granted != null) await sendToWeb(c, pushStateEvent(granted: granted));
+  }
   late final RingService ring = RingService(
     RingHandlers(onAccept: _onRingAccept, onEnded: _onRingEnded, onMute: _onRingMute),
     isForeground: () => WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed,
@@ -41,9 +70,24 @@ class Coordinator {
   String? _pendingPath;
 
   Future<void> start() async {
+    // 위쪽 알림을 눌러 앱이 앞에 옴(안드로이드) → 그 화면. 경로는 다시 거른다.
+    _system.setMethodCallHandler((call) async {
+      if (call.method == 'openPath') {
+        final p = safePathOf(call.arguments);
+        if (p != null) openPath(p);
+      }
+    });
+    if (Platform.isAndroid) {
+      try {
+        final p = safePathOf(await _system.invokeMethod<String>('takePendingPath'));
+        if (p != null) openPath(p);
+      } on MissingPluginException {
+        // 통로 없음
+      }
+    }
     ring.start();
     await push.start();
-    await ring.cleanUpOnStart(inCallId: call?.ctx.ringId);
+    await ring.cleanUpOnStart(inCallId: call?.phoneCallId);
   }
 
   void attachWeb(WebViewController c) {
@@ -79,6 +123,10 @@ class Coordinator {
       case ReportedMessage(:final classSessionId):
         final c = call;
         if (c != null && c.ctx.classSessionId == classSessionId) unawaited(c.endAfterReport());
+      case AskPushStateMessage():
+        unawaited(sendPushState());
+      case OpenNotificationSettingsMessage():
+        unawaited(_system.invokeMethod<void>('openNotificationSettings').catchError((Object _) {}));
     }
   }
 
@@ -137,7 +185,8 @@ class Coordinator {
 
   void _onRingEnded(String ringId) {
     final c = call;
-    if (c != null && c.ctx.ringId?.toLowerCase() == ringId.toLowerCase() && c.room != null) unawaited(c.leave());
+    // 울림 통화·앱이 등록한 통화(웹 입장 — 알림줄 "통화 중"의 끝내기) 모두. 다시 잇는 중에도 끝낼 수 있게.
+    if (c != null && c.phoneCallId?.toLowerCase() == ringId.toLowerCase() && (c.room != null || c.phase == CallPhase.reconnecting)) unawaited(c.leave());
   }
 
   void _onRingMute(String ringId, bool muted) => unawaited(call?.applyMute(muted, callId: ringId));

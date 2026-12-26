@@ -82,7 +82,8 @@ workflows:
         script: |
           test -n "$MF_WEB_URL" || { echo "MF_WEB_URL이 비어 있음 — mf_app_test 그룹 확인"; exit 1; }
           test -n "$CM_KEYSTORE_PATH" || { echo "올리기 키가 없음 — android_signing mf_upload 확인(디버그 키로 서명된 파일은 올릴 수 없음)"; exit 1; }
-          flutter build appbundle --release --build-number=$BUILD_NUMBER \
+          # 버전 코드는 2 이상(첫 aab가 1 — 2026-12-26 개발마스터). Codemagic 번호가 더 크면 그 번호.
+          flutter build appbundle --release --build-number=$(( BUILD_NUMBER < 2 ? 2 : BUILD_NUMBER )) \
             --dart-define=MF_WEB_URL="$MF_WEB_URL" \
             --dart-define=MF_FB_API_KEY="$MF_FB_API_KEY" \
             --dart-define=MF_FB_APP_ID="$MF_FB_APP_ID" \

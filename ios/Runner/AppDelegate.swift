@@ -15,7 +15,7 @@ import flutter_callkit_incoming
 /// - 장면(UIScene) 방식을 쓰지 않는다: 잠긴 채 VoIP 푸시로 앱이 뒤에서 켜질 때는 장면이 붙지 않아 플러그인이 등록되지 않을 수 있다
 ///   (HYPOTHESIS — 스파이크 저장소 cb906f3 AppDelegate 머리말). 스파이크에서 확인된 대로 앱 시작 때 플러그인을 등록한다.
 ///   UIScene으로 옮기는 것은 Flutter가 필수로 바꿀 때 — 옮기면 잠긴 VoIP 울림을 다시 시험(스파이크 8-2 13번).
-/// - 통로: mf/push(일반 알림 토큰·VoIP 토큰·알림 누름), mf/system(바깥 주소 열기·통화 id로 끝내기), mf/cookies(WebView 쿠키 저장소).
+/// - 통로: mf/push(일반 알림 토큰·VoIP 토큰·알림 누름), mf/system(바깥 주소 열기·통화 id로 끝내기·화면 켜짐 유지·알림 허용 상태·알림 설정 열기), mf/cookies(WebView 쿠키 저장소).
 /// 토큰·쿠키·입장권 값은 기록에 남기지 않는다.
 @main
 @objc class AppDelegate: FlutterAppDelegate, PKPushRegistryDelegate {
@@ -96,6 +96,22 @@ import flutter_callkit_incoming
           DispatchQueue.main.async { result(nil) }
         }
       case "releaseWakeLock":
+        result(nil)
+      case "keepScreenOn":
+        // 통화 화면에 있는 동안 화면이 저절로 꺼지지 않게(2026-12-26 2-1)
+        UIApplication.shared.isIdleTimerDisabled = (args?["on"] as? Bool) == true
+        result(nil)
+      case "notificationsEnabled":
+        // 앱 메뉴 알림 칸(3-2) — 휴대폰이 이 앱의 알림을 허용했는가
+        UNUserNotificationCenter.current().getNotificationSettings { s in
+          let ok = s.authorizationStatus == .authorized || s.authorizationStatus == .provisional || s.authorizationStatus == .ephemeral
+          DispatchQueue.main.async { result(ok) }
+        }
+      case "openNotificationSettings":
+        // 이 앱의 알림 설정(iOS 16+) — 그 전 판은 이 앱 설정 화면
+        var s = UIApplication.openSettingsURLString
+        if #available(iOS 16.0, *) { s = UIApplication.openNotificationSettingsURLString }
+        if let url = URL(string: s) { UIApplication.shared.open(url) }
         result(nil)
       default:
         result(FlutterMethodNotImplemented)

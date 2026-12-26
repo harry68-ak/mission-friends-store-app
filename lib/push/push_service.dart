@@ -53,10 +53,10 @@ class PushService {
   final void Function(String path) onOpenPath;
 
   /// 앱이 앞에 있을 때 온 메시지 알림(휴대폰이 알림을 띄우지 않음) — 화면 위 짧은 안내
-  final void Function(String? title, String? path) onForegroundNotice;
+  final void Function(String? title, String? body, String? path) onForegroundNotice;
 
   static const _ch = MethodChannel('mf/push');
-  static const appVersion = '0.1.0';
+  static const appVersion = '0.1.1';
   final _subs = <StreamSubscription<Object?>>[];
   List<PushToken> _registered = const [];
 
@@ -83,7 +83,7 @@ class PushService {
         unawaited(showRing(ring));
         return;
       }
-      onForegroundNotice(m.notification?.title, openPathOf(m.data));
+      onForegroundNotice(m.notification?.title, m.notification?.body, openPathOf(m.data));
     }));
     _subs.add(FirebaseMessaging.onMessageOpenedApp.listen((m) {
       final path = openPathOf(m.data);

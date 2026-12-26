@@ -2,6 +2,8 @@
 //   POST /api/call/token { classSessionId } → 200 { serverUrl, token, roomName } / 401 / 403 { error, reason? } / 503 / 500
 //   POST /api/call/ring  { classSessionId } → 200 { result, remaining } / 401 / 403 / 503 / 500
 //   POST /api/call/event { classSessionId, eventType, occurredAt, clientEventId, detail } → 200 { ok, duplicate }
+//   GET  /api/call/talk-time?classSessionId= → 200 { seconds, minutes } — 수업 전체 통화 시간(구간 전부의 합, 2026-12-26)
+//   GET  /api/call/ring-status?classSessionId= → 200 { nextAt: ISO | null, remaining } — [부르기] 다음 시각(2026-12-26)
 // 입장권은 [받기]·[들어가기] 뒤에만 서버에서 받는다 — 푸시에 싣지 않는다(스파이크 8-2 2번). 입장권은 기록·화면에 찍지 않는다.
 import 'dart:math';
 
@@ -99,6 +101,31 @@ String uuidV4([Random? rnd]) {
   return '${h.substring(0, 8)}-${h.substring(8, 12)}-${h.substring(12, 16)}-${h.substring(16, 20)}-${h.substring(20)}';
 }
 
+/// [부르기] 상태 — nextAt이 null이면 더 부를 수 없음(횟수를 다 씀).
+class RingStatus {
+  const RingStatus(this.nextAt, this.remaining);
+  final DateTime? nextAt;
+  final int remaining;
+}
+
+RingStatus? ringStatusOf(ApiResult r) {
+  if (!r.ok) return null;
+  final n = r.body?['remaining'];
+  final at = r.body?['nextAt'];
+  if (n is! int || n < 0) return null;
+  if (at == null) return RingStatus(null, n);
+  final t = at is String ? DateTime.tryParse(at)?.toUtc() : null;
+  return t == null ? null : RingStatus(t, n);
+}
+
+/// 수업 전체 통화 분(서버 계산) — 못 받으면 null(화면은 앱이 센 값으로).
+int? talkMinutesOf(ApiResult r) {
+  final m = r.ok ? (r.body?['minutes']) : null;
+  return m is int && m >= 0 ? m : null;
+}
+
+String _sessionQuery(String classSessionId) => 'classSessionId=${Uri.encodeQueryComponent(classSessionId)}';
+
 class CallApi {
   CallApi(this._api);
   final Api _api;
@@ -107,6 +134,10 @@ class CallApi {
       tokenResultOf(await _api.post('/api/call/token', {'classSessionId': classSessionId}));
 
   Future<RingResult> ring(String classSessionId) async => ringResultOf(await _api.post('/api/call/ring', {'classSessionId': classSessionId}));
+
+  Future<RingStatus?> ringStatus(String classSessionId) async => ringStatusOf(await _api.get('/api/call/ring-status?${_sessionQuery(classSessionId)}'));
+
+  Future<int?> talkMinutes(String classSessionId) async => talkMinutesOf(await _api.get('/api/call/talk-time?${_sessionQuery(classSessionId)}'));
 
   /// 기록 실패가 통화를 막지 않는다(서버 설계 5-2) — 결과를 기다리지 않아도 된다. detail은 서버가 허용한 키만(짧은 코드·숫자).
   Future<void> event(String classSessionId, CallEvent e, [Map<String, Object> detail = const {}]) async {

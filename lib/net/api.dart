@@ -61,18 +61,23 @@ class Api {
   static const timeout = Duration(seconds: 15);
   static const userAgent = 'MissionFriendsApp/0.1';
 
-  Future<ApiResult> post(String path, Map<String, Object?> json) async {
+  Future<ApiResult> post(String path, Map<String, Object?> json) => _send('POST', path, json);
+
+  /// 읽기 입구(통화 시간·부르기 상태 — 2026-12-26). 몸 없이 같은 쿠키·시간 제한으로.
+  Future<ApiResult> get(String path) => _send('GET', path, null);
+
+  Future<ApiResult> _send(String method, String path, Map<String, Object?>? json) async {
     final origin = _origin;
     if (origin == null) return const ApiResult(0, null);
     final url = origin.resolve(path);
     try {
-      final req = await _client.postUrl(url).timeout(timeout);
+      final req = await _client.openUrl(method, url).timeout(timeout);
       req.followRedirects = false;
-      req.headers.set(HttpHeaders.contentTypeHeader, 'application/json');
+      if (json != null) req.headers.set(HttpHeaders.contentTypeHeader, 'application/json');
       req.headers.set(HttpHeaders.userAgentHeader, userAgent);
       final cookie = await _cookies.cookieHeader(url);
       if (cookie.isNotEmpty) req.headers.set(HttpHeaders.cookieHeader, cookie);
-      req.add(utf8.encode(jsonEncode(json)));
+      if (json != null) req.add(utf8.encode(jsonEncode(json)));
       final res = await req.close().timeout(timeout);
       final setCookies = res.headers[HttpHeaders.setCookieHeader] ?? const <String>[];
       // 갱신된 로그인 쿠키를 응답 본문보다 먼저 저장 — 본문 읽기가 실패해도 새 쿠키를 잃지 않게(옛 갱신 열쇠는 이미 쓰였다).

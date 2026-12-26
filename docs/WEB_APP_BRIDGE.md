@@ -15,6 +15,8 @@
 | `openCall` | S01 [수업 입장]·[다시 들어가기] | `classSessionId`(uuid), `partnerName`(12글자까지 보임), `startsAt`, `closesAt`(ISO, closes > starts) | S02 열기. 입장권은 앱이 `/api/call/token`으로 받음 |
 | `closePanel` | S06 칸·S09 화면의 닫기 | — | 칸 닫기 |
 | `reported` | 통화 중 신고(S09) 접수 | `classSessionId` | 통화를 끝냄(칸에 떠 있는 접수 화면 ③은 그대로) |
+| `askPushState` | 앱 메뉴 알림 칸이 열림(2026-12-26) | — | 휴대폰의 이 앱 알림 허용 상태를 `pushState`로 답함 |
+| `openNotificationSettings` | 앱 메뉴 알림 칸을 누름(2026-12-26) | — | 휴대폰의 이 앱 알림 설정을 엶(켜고 끄기는 휴대폰 설정에서) |
 
 ## 2. 앱 → 웹
 
@@ -24,6 +26,7 @@
 |---|---|---|
 | `afterCall` | `classSessionId`, `action`: `record` / `home` / `help` / `reschedule` / `cantMake` / `word` / `report` | S08에서 고른 곳으로 이동(수업 기록 S12, 홈, 도움 요청 S13 "통화가 안 돼요", 일정 옮기기, 못 해요 S10, 오늘 한마디, 신고 S09). 경로는 웹이 정한다 |
 | `tokensRemoved` | — | `loggingOut` 뒤 토큰 지우기를 마침 → 웹이 로그아웃을 이어 함(2.5초 안에 안 오면 그냥 이어 함) |
+| `pushState` | `granted`(참/거짓) | 휴대폰 알림 허용 상태 — `askPushState`의 답, 앱이 앞으로 돌아올 때마다 다시 보냄(2026-12-26). 웹은 앱 안에서 웹푸시 스위치 대신 이 값을 보인다 |
 
 ## 3. 앱이 여는 웹 경로(새로 만들 웹 화면)
 

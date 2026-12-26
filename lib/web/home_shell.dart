@@ -18,7 +18,7 @@ class HomeShell extends StatefulWidget {
   State<HomeShell> createState() => _HomeShellState();
 }
 
-class _HomeShellState extends State<HomeShell> {
+class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   WebViewController? _web;
   bool _failed = false;
   StreamSubscription<String?>? _notices;
@@ -26,6 +26,7 @@ class _HomeShellState extends State<HomeShell> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     final origin = AppConfig.webOrigin;
     if (origin != null) {
       _web = buildWebController(
@@ -43,8 +44,15 @@ class _HomeShellState extends State<HomeShell> {
     });
   }
 
+  /// 휴대폰 알림 설정에서 돌아오면 메뉴의 알림 칸이 바로 맞게(3-2)
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) unawaited(widget.coordinator.sendPushState());
+  }
+
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     unawaited(_notices?.cancel());
     super.dispose();
   }

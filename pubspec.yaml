@@ -1,7 +1,7 @@
 name: missionfriends
 description: "미션프랜즈 — 스토어 앱(Flutter 껍데기 + 웹 화면, 통화·울림은 Flutter)"
 publish_to: 'none'
-version: 0.1.0+1
+version: 0.1.1+2
 
 environment:
   sdk: ^3.14.0
