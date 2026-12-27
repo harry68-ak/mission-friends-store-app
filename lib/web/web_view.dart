@@ -50,6 +50,7 @@ WebViewController buildWebController({
   required Uri origin,
   required void Function(WebMessage m) onMessage,
   void Function(bool failed)? onLoadState,
+  void Function()? onPageFinished,
 }) {
   final PlatformWebViewControllerCreationParams params = Platform.isIOS
       ? WebKitWebViewControllerCreationParams(allowsInlineMediaPlayback: true)
@@ -71,6 +72,7 @@ WebViewController buildWebController({
         return NavigationDecision.prevent;
       },
       onPageStarted: (_) => onLoadState?.call(false),
+      onPageFinished: (_) => onPageFinished?.call(),
       onWebResourceError: (e) {
         if ((e.isForMainFrame ?? false) && !ignorableLoadError(e.errorCode, ios: Platform.isIOS)) onLoadState?.call(true);
       },

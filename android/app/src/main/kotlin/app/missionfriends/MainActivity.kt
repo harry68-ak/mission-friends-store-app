@@ -92,7 +92,7 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
                 "showNotice" -> {
-                    showNotice(call.argument<String>("title") ?: "", call.argument<String>("body") ?: "", call.argument<String>("path"))
+                    showNotice(call.argument<String>("title") ?: "", call.argument<String>("body") ?: "", call.argument<String>("path"), call.argument<String>("tag"))
                     result.success(null)
                 }
                 "cacheDir" -> result.success(cacheDir.absolutePath)
@@ -108,7 +108,7 @@ class MainActivity : FlutterActivity() {
     }
 
     /** 앱이 앞에 있을 때 온 알림 — 위쪽 알림(소리 포함)으로. 누르면 이 화면이 앞에 오고 경로를 Flutter로 넘긴다. */
-    private fun showNotice(title: String, body: String, path: String?) {
+    private fun showNotice(title: String, body: String, path: String?, tag: String? = null) {
         if (title.isEmpty() && body.isEmpty()) return
         val open = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
         if (path != null) open.putExtra(EXTRA_PATH, path)
@@ -125,7 +125,9 @@ class MainActivity : FlutterActivity() {
             .setContentIntent(pi)
             .build()
         try {
-            (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).notify(id, n)
+            val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+            // tag(새 메시지 — 대화방마다, 2026-12-27): 같은 tag의 알림을 바꾼다(번호 0 — FCM이 띄운 알림과 같은 이름이면 함께 바뀌기를 바람, 기기 미확인)
+            if (tag != null) nm.notify(tag, 0, n) else nm.notify(id, n)
         } catch (_: SecurityException) {
             // 알림 권한 없음 — 띄우지 않는다
         }

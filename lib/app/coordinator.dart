@@ -36,9 +36,10 @@ class Coordinator {
 
   /// 앱이 앞에 있을 때 온 알림(3-3). 안드로이드는 휴대폰 위쪽 알림(소리 포함)으로 띄우고 누르면 그 화면으로(MainActivity showNotice).
   /// 통로가 없으면(예전 네이티브) 화면 아래 짧은 안내로.
-  void _onForegroundNotice(String? title, String? body, String? path) {
+  void _onForegroundNotice(String? title, String? body, String? path, String? tag) {
     if (Platform.isAndroid) {
-      unawaited(_system.invokeMethod<void>('showNotice', {'title': title ?? '', 'body': body ?? '', 'path': path}).catchError((Object _) => notices.add(title)));
+      // tag(새 메시지 — 대화방마다): 같은 대화방의 위쪽 알림을 바꾼다(2026-12-27 — 서버가 FCM android.notification.tag에도 같은 값)
+      unawaited(_system.invokeMethod<void>('showNotice', {'title': title ?? '', 'body': body ?? '', 'path': path, 'tag': tag}).catchError((Object _) => notices.add(title)));
       return;
     }
     notices.add(title);
@@ -135,6 +136,17 @@ class Coordinator {
   /// 통화 중 칸(S06)의 웹 — 칸 안 대화방에서 누른 파일이 열리지 않으면 그 칸에도 알린다(call_screen이 넣고 뺀다).
   WebViewController? panelWeb;
 
+  /// 웹 화면들에 "사람에게 보이는가"를 알린다(2026-12-27 새 메시지마다 알림 — 웹 pageShown.ts). 앱이 앞(resumed)일 때만 보임.
+  /// 전체 화면 웹은 통화 화면이 덮는 동안 안 보임, 통화 중 칸 웹은 앱이 앞이면 보임. 앱이 앞/뒤로 갈 때·통화 화면이 열리고 닫힐 때·웹 화면을 다 불러왔을 때 부른다
+  /// (웹은 새로 불러오면 "보임"으로 시작하므로 다시 알려야 한다).
+  void syncVisibility() {
+    final fg = WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+    final w = web;
+    if (w != null) unawaited(sendToWeb(w, visibilityEvent(visible: fg && call == null)).catchError((Object _) {}));
+    final p = panelWeb;
+    if (p != null) unawaited(sendToWeb(p, visibilityEvent(visible: fg)).catchError((Object _) {}));
+  }
+
   /// 대화방 파일 열기(2026-12-27 C) — 같은 쿠키로 앱 임시 폴더에 받은 뒤 휴대폰의 기본 앱으로(안드로이드: 앱 안 파일 제공 부품 + 보기 요청,
   /// 아이폰: 미리보기). 받기·열기가 안 되면 웹에 fileOpenFailed. 받은 파일은 다음 열기 때 지운다(임시 폴더 — 휴대폰이 정리해도 됨).
   Future<void> _openFile(OpenFileMessage m) async {
@@ -230,6 +242,7 @@ class Coordinator {
       call = null;
       return;
     }
+    syncVisibility(); // 통화 화면이 전체 화면 웹을 덮는다
     unawaited(nav
         .push(PageRouteBuilder<void>(
           pageBuilder: (_, _, _) => CallScreen(controller: c, coordinator: this, autoJoinAudioOnly: autoJoinAudioOnly),
@@ -238,6 +251,7 @@ class Coordinator {
         .then((_) {
       if (identical(call, c)) call = null;
       c.dispose();
+      syncVisibility();
     }));
   }
 }

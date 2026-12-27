@@ -39,6 +39,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         onLoadState: (failed) {
           if (mounted && failed != _failed) setState(() => _failed = failed);
         },
+        onPageFinished: widget.coordinator.syncVisibility,
       )..loadRequest(Uri.parse(AppConfig.webUrl));
       widget.coordinator.attachWeb(_web!);
     }
@@ -52,6 +53,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) unawaited(widget.coordinator.sendPushState());
+    // 화면이 꺼지거나 앱이 뒤로 가면 웹에 "안 보임" — 대화방을 보고 있음으로 치지 않게(2026-12-27)
+    widget.coordinator.syncVisibility();
   }
 
   @override

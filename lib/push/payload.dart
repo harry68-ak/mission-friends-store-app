@@ -70,6 +70,12 @@ bool ringIsFresh(RingPayload p, DateTime now) {
   return now.toUtc().isBefore(p.closesAt);
 }
 
+/// 알림 묶음 이름(서버 noticeCollapseKey — 새 메시지는 "msg-팀번호"). 앱이 앞에 있을 때 안드로이드 위쪽 알림을 같은 대화방이면 바꾼다(2026-12-27).
+String? noticeTagOf(Map<String, Object?> data) {
+  final t = data['tag'];
+  return t is String && RegExp(r'^[a-z0-9-]{1,64}$').hasMatch(t) ? t : null;
+}
+
 /// 알림을 눌렀을 때 열 웹 경로. 모양이 틀리면 null(홈을 연다).
 String? openPathOf(Map<String, Object?> data) {
   if ('${data['v']}' != '1' || data['type'] != 'open') return null;

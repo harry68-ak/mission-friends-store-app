@@ -164,6 +164,7 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
       onLoadState: (failed) {
         if (mounted && failed != _panelFailed) setState(() => _panelFailed = failed);
       },
+      onPageFinished: widget.coordinator.syncVisibility,
     )
       ..loadRequest(origin.resolve(panelPath(c.ctx.classSessionId, message: false)));
     widget.coordinator.panelWeb = _panelWeb; // 칸 안 대화방의 파일 열기 실패 알림(2026-12-27 C)

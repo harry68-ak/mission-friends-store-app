@@ -166,6 +166,10 @@ Map<String, Object?> fileOpenFailedEvent(String messageId) => {'type': 'fileOpen
 
 Map<String, Object?> pushStateEvent({required bool granted}) => {'type': 'pushState', 'granted': granted};
 
+/// 이 웹 화면이 사람에게 보이는가(2026-12-27 새 메시지마다 알림 — 웹 src/lib/app/pageShown.ts). 앱이 앞(resumed)이고 통화 화면이 덮지 않을 때만 true.
+/// 웹은 이것이 false인 동안 대화방을 "보고 있음"으로 치지 않는다(읽음·보고 있음 표시를 하지 않음 → 메시지 알림이 그대로 온다).
+Map<String, Object?> visibilityEvent({required bool visible}) => {'type': 'visibility', 'visible': visible};
+
 Map<String, Object?> afterCallEvent(String classSessionId, AfterCallAction action) =>
     {'type': 'afterCall', 'classSessionId': classSessionId, 'action': action.name};
 

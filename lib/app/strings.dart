@@ -123,7 +123,8 @@ class T {
   static const writeRecord = Txt('수업 기록 쓰기', '');
   static const later = Txt('나중에', '');
   static const anythingWrong = Txt('불편한 일이 있었나요?', 'มีเรื่องไม่สบายใจไหม?');
-  static const leaveWord = Txt('오늘 한마디 남기기', 'ฝากข้อความวันนี้');
+  /// 홈 버튼(웹 sHome.postClassBannerMessageAction)과 같은 이름(2026-12-27)
+  static const leaveWord = Txt('오늘의 한마디 남기기', 'ฝากข้อความสั้น ๆ ของวันนี้');
   static const home = Txt('홈으로', 'กลับหน้าแรก');
   static const helpCantCall = Txt('도움 요청 — 통화가 안 돼요', 'ขอความช่วยเหลือ — โทรไม่ได้');
   static const blockedEnded = Txt(
