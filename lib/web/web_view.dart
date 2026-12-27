@@ -17,6 +17,18 @@ import 'bridge.dart';
 
 const _system = MethodChannel('mf/system');
 
+/// 뒤로 버튼으로 앱을 닫을 수 있는 "홈" 화면인가 — 로그인 첫 화면(/)·학생/선생님 홈·매칭 대기(2026-12-27 기기 시험 A1).
+/// 그 밖의 화면은 웹 안에서 뒤로(예전 그대로).
+bool isHomePath(String? url) {
+  final u = url == null ? null : Uri.tryParse(url);
+  if (u == null || u.host.isEmpty) return false;
+  final p = u.path.length > 1 && u.path.endsWith('/') ? u.path.substring(0, u.path.length - 1) : u.path;
+  return const {'', '/', '/student/home', '/volunteer/home', '/student/wait', '/volunteer/wait'}.contains(p);
+}
+
+/// 웹 화면 불러오기 실패 중 사람이 볼 필요가 없는 것 — 아이폰의 "취소됨"(-999, 다른 주소로 바로 이동)·"막힘"(102, 우리가 이동을 막음).
+bool ignorableLoadError(int code, {required bool ios}) => ios && (code == -999 || code == 102);
+
 /// 같은 출처인가(scheme·host·port가 모두 같음).
 bool sameOrigin(Uri a, Uri b) => a.scheme == b.scheme && a.host == b.host && a.port == b.port;
 
@@ -60,7 +72,7 @@ WebViewController buildWebController({
       },
       onPageStarted: (_) => onLoadState?.call(false),
       onWebResourceError: (e) {
-        if (e.isForMainFrame ?? false) onLoadState?.call(true);
+        if ((e.isForMainFrame ?? false) && !ignorableLoadError(e.errorCode, ios: Platform.isIOS)) onLoadState?.call(true);
       },
     ));
   final p = c.platform;

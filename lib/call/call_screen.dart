@@ -47,8 +47,15 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
   bool _ringing = false;
   String? _quality;
 
-  /// [부르기] 다음 시각(서버 /api/call/ring-status — 3-4). null = 아직 모름(누를 수 있게 둔다).
+  /// [부르기] 다음 시각(서버 /api/call/ring-status — 3-4). null = 아직 모름.
+  /// 🔄2026-12-27 기기 시험 A2: 모르는 동안은 흐리게 둔다(전에는 누를 수 있게 둬서, 들어온 직후 서버가 "기다리고 있어요" 알림을 보낸 뒤인데도 눌리는 것처럼 보였다).
+  /// 서버에 묻지 못했으면(_ringStatusFailed) 예전처럼 누를 수 있게 — 누를 때의 판정은 서버가 한다.
   RingStatus? _ringStatus;
+  bool _ringStatusFailed = false;
+  bool _ringStatusLoading = false;
+
+  /// 칸(자료·메시지) 웹 화면을 불러오지 못함(인터넷 끊김 등 — C10)
+  bool _panelFailed = false;
 
   /// 혼자 기다리는 동안 1초마다 다시 그린다 — 시작 시각이 되면 [부르기]가 저절로 나오고 남은 시간이 줄어든다(2-2·3-4).
   /// 전에는 끝나기 안내·통화 분이 바뀔 때만 다시 그려, 혼자 기다리면 시작 시각이 지나도 "○○:○○이 되면"에 멈췄다.
@@ -67,8 +74,11 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
     widget.coordinator.closePanel = () => setState(() => _panel = _Panel.none);
     // 통화 화면에 있는 동안 화면이 저절로 꺼지지 않게(두 OS — 2-1). 나갈 때(dispose) 푼다.
     unawaited(_keepScreenOn(true));
-    _clockTick = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted && c.phase == CallPhase.waiting) setState(() {});
+    _clockTick = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted || c.phase != CallPhase.waiting) return;
+      // 혼자 기다리는 동안 [부르기] 상태를 10초마다 다시 묻는다 — 들어온 직후 서버가 보낸 "기다리고 있어요" 알림이 늦게 기록돼도 남은 시간이 저절로 나오게(A2)
+      if (t.tick % 10 == 3) unawaited(_loadRingStatus());
+      setState(() {});
     });
     unawaited(_start());
   }
@@ -84,8 +94,15 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _loadRingStatus() async {
+    if (_ringStatusLoading) return;
+    _ringStatusLoading = true;
     final s = await widget.coordinator.callApi.ringStatus(c.ctx.classSessionId);
-    if (mounted && s != null) setState(() => _ringStatus = s);
+    _ringStatusLoading = false;
+    if (!mounted) return;
+    setState(() {
+      if (s != null) _ringStatus = s;
+      _ringStatusFailed = s == null && _ringStatus == null;
+    });
   }
 
   Future<void> _loadServerMinutes() async {
@@ -141,7 +158,13 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
     final origin = AppConfig.webOrigin;
     if (origin == null || _panelWeb != null) return;
     // 방에 들어갈 때 자료를 미리 받아 둔다(S06). 같은 쿠키 저장소라 따로 로그인하지 않는다.
-    _panelWeb = buildWebController(origin: origin, onMessage: widget.coordinator.onWebMessage)
+    _panelWeb = buildWebController(
+      origin: origin,
+      onMessage: widget.coordinator.onWebMessage,
+      onLoadState: (failed) {
+        if (mounted && failed != _panelFailed) setState(() => _panelFailed = failed);
+      },
+    )
       ..loadRequest(origin.resolve(panelPath(c.ctx.classSessionId, message: false)));
     widget.coordinator.panelWeb = _panelWeb; // 칸 안 대화방의 파일 열기 실패 알림(2026-12-27 C)
   }
@@ -410,11 +433,14 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
             ? _button(t(T.reschedule), () => _after(AfterCallAction.reschedule), primary: false)
             : _button(t(T.askHelp), () => _after(AfterCallAction.help), primary: false));
       } else {
-        // 다음에 누를 수 있는 시각(서버 값). 아직 그 전이면 버튼을 흐리게 하고 남은 시간을 보인다(3-4).
+        // 다음에 누를 수 있는 시각(서버 값). 아직 그 전이면 버튼을 흐리게 하고 이유와 남은 시간을 보인다(3-4 · 🔄A2 — 누르지 않아도).
+        // 서버 값을 아직 모르면 흐리게(묻지 못했으면 예전처럼 누를 수 있게).
         final next = _ringStatus?.nextAt;
         final wait = next == null ? Duration.zero : next.difference(now);
-        final waiting = wait > Duration.zero;
-        if (waiting) {
+        final unknown = _ringStatus == null && !_ringStatusFailed;
+        final waiting = wait > Duration.zero || unknown;
+        if (wait > Duration.zero) {
+          children.add(_white(t(T.ringWaitReason), size: 14));
           children.add(_white(t(T.ringIn, {'남은': _leftText(wait)}), size: 14));
         } else if (r != null) {
           children.add(_white(t(_ringNote(r.outcome)), size: 14));
@@ -494,7 +520,27 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
               child: Container(width: 40, height: 4, decoration: BoxDecoration(color: Mf.line, borderRadius: BorderRadius.circular(2))),
             ),
           ),
-          Expanded(child: _panelWeb == null ? Center(child: Text(T.noServer.ko)) : WebViewWidget(controller: _panelWeb!)),
+          Expanded(
+            child: _panelWeb == null
+                ? Center(child: Text(T.noServer.ko))
+                : Stack(children: [
+                    WebViewWidget(controller: _panelWeb!),
+                    // 🔄C10: 칸을 불러오지 못하면(인터넷 끊김) 휴대폰 기본 오류 화면(영어) 대신 안내와 [다시 시도]
+                    if (_panelFailed)
+                      Positioned.fill(
+                        child: ColoredBox(
+                          color: Mf.paper,
+                          child: Center(
+                            child: Column(mainAxisSize: MainAxisSize.min, children: [
+                              Text(t(T.loadFailed), textAlign: TextAlign.center, style: const TextStyle(color: Mf.ink)),
+                              const SizedBox(height: 12),
+                              FilledButton(onPressed: () => _panelWeb?.reload(), child: Text(t(T.retry), textAlign: TextAlign.center)),
+                            ]),
+                          ),
+                        ),
+                      ),
+                  ]),
+          ),
         ]),
       );
 
@@ -559,7 +605,8 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 4),
               // 학생은 한·태 두 줄(3-6)
-              child: ChoiceChip(label: Text(t(q.$2), textAlign: TextAlign.center), selected: _quality == q.$1, onSelected: (_) => setState(() => _quality = q.$1)),
+              // 🔄A4: 칩은 글자를 한 줄로 자른다(Flutter RawChip의 maxLines 1) — 두 줄을 직접 허용해야 태국어 줄이 보인다
+              child: ChoiceChip(label: Text(t(q.$2), textAlign: TextAlign.center, maxLines: 2, softWrap: true), selected: _quality == q.$1, onSelected: (_) => setState(() => _quality = q.$1)),
             ),
         ]))
         ..add(const SizedBox(height: 20));
