@@ -245,6 +245,8 @@ import flutter_callkit_incoming
     data.normalHandle = 1
     data.iconName = ""
     data.includesCallsInRecents = false
+    // 소리 모드 videoChat: 울림을 받아 들어가면 아이폰 소리가 스피커로(패키지 기본 모드는 수화기) — 이어폰이 있으면 이어폰(2026-12-28)
+    data.audioSessionMode = "videoChat"
     plugin.showCallkitIncoming(data, fromPushKit: true) { [weak self] in
       if stale {
         // 늦게 온 울림·모양이 틀린 푸시: 알린 뒤 바로 끝낸다(애플 규칙은 지키고, 지난 수업에 울리지 않게).

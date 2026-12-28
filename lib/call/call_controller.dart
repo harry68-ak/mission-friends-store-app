@@ -13,6 +13,7 @@ import 'package:livekit_client/livekit_client.dart';
 import '../app/strings.dart';
 import '../incoming/ring_service.dart' show endPhoneCall;
 import '../net/call_api.dart';
+import 'call_audio.dart';
 import 'call_rules.dart';
 
 class CallContext {
@@ -36,13 +37,15 @@ class CallContext {
 }
 
 class CallController extends ChangeNotifier {
-  CallController(this.ctx, this._api, {DateTime Function()? clock})
+  CallController(this.ctx, this._api, {DateTime Function()? clock, CallAudio? audio})
       : _clock = clock ?? DateTime.now,
+        _audio = audio ?? CallAudio(),
         _phoneId = ctx.ringId;
 
   final CallContext ctx;
   final CallApi _api;
   final DateTime Function() _clock;
+  final CallAudio _audio;
 
   Room? _room;
   EventsListener<RoomEvent>? _listener;
@@ -119,6 +122,7 @@ class CallController extends ChangeNotifier {
       })
       ..on<RoomReconnectedEvent>((_) {
         unawaited(_api.event(ctx.classSessionId, CallEvent.reconnected));
+        unawaited(applyAudioRoute());
         _onPeople();
       })
       ..on<ParticipantConnectionQualityUpdatedEvent>((e) {
@@ -140,6 +144,7 @@ class CallController extends ChangeNotifier {
       await _registerPhoneCall();
       final id = _phoneId;
       if (id != null) await FlutterCallkitIncoming.setCallConnected(id);
+      await applyAudioRoute();
       _rejoining = false;
       unawaited(_api.event(ctx.classSessionId, CallEvent.joined, {'camera': camera ? 'on' : 'off', 'mic': 'on'}));
       _tick = Timer.periodic(const Duration(seconds: 1), (_) => _onTick());
@@ -172,7 +177,7 @@ class CallController extends ChangeNotifier {
         extra: const {'kind': 'web_entry'},
         callingNotification: NotificationParams(showNotification: true, subtitle: T.inCallHandle, callbackText: T.leave.ko),
         android: const AndroidParams(isCustomNotification: false, isShowCallID: false, incomingCallNotificationChannelName: '수업 통화 울림'),
-        ios: const IOSParams(normalHandle: 1, includesCallsInRecents: false),
+        ios: const IOSParams(normalHandle: 1, includesCallsInRecents: false, audioSessionMode: 'videoChat'),
       ));
       _phoneId = id;
     } catch (_) {
@@ -267,6 +272,7 @@ class CallController extends ChangeNotifier {
     final paused = _pausedAt;
     _pausedAt = null;
     if (room == null || _ending || _rejoining) return;
+    unawaited(applyAudioRoute());
     final away = paused == null ? Duration.zero : _clock().difference(paused);
     final dead = room.connectionState != ConnectionState.connected;
     // 안드로이드에서 휴대폰 통화 등록이 없는 채로 오래 뒤에 있었으면(등록 실패) 서버가 이미 내보냈을 수 있다 — 다시 들어간다.
@@ -346,6 +352,16 @@ class CallController extends ChangeNotifier {
     _set(CallPhase.failed);
   }
 
+  /// 통화 소리: 기본 스피커, 이어폰이 있으면 이어폰(2026-12-28 — call_audio.dart). 연결 직후·다시 연결·앱이 앞으로 올 때.
+  Future<void> applyAudioRoute() async {
+    final room = _room;
+    if (room == null || _ending) return;
+    try {
+      await AudioManager.instance.setSpeakerOutputPreferred(true); // 스피커, 이어폰이 있으면 이어폰(force 없음)
+    } catch (_) {}
+    await _audio.route(_phoneId);
+  }
+
   Future<void> _endPhoneCall() async {
     final id = _phoneId;
     if (id == null) return;
@@ -372,7 +388,10 @@ class CallController extends ChangeNotifier {
         await room.dispose();
       } catch (_) {}
     }
-    if (endPhone) await _endPhoneCall();
+    if (endPhone) {
+      await _audio.stop();
+      await _endPhoneCall();
+    }
     partnerLost = false;
     if (endPhone) {
       cameraOn = false;

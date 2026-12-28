@@ -47,7 +47,8 @@ CallKitParams ringParams(RingPayload p, {required DateTime receivedAt}) => CallK
         textDecline: '거절',
       ),
       // 상대 값에 통화 정보를 묶어 넣지 않고(normalHandle 1), 최근 통화 목록에 남기지 않는다(스파이크 8-2 18번).
-      ios: const IOSParams(normalHandle: 1, iconName: '', includesCallsInRecents: false),
+      // 소리 모드 videoChat — 울림을 받아 들어가도 아이폰 소리가 스피커로(기본 모드면 수화기, 2026-12-28 — call_audio.dart)
+      ios: const IOSParams(normalHandle: 1, iconName: '', includesCallsInRecents: false, audioSessionMode: 'videoChat'),
     );
 
 const _system = MethodChannel('mf/system');

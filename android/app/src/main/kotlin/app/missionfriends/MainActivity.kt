@@ -22,6 +22,7 @@ import java.util.UUID
  * - mf/cookies: WebView와 같은 쿠키 저장소(CookieManager)를 앱 네이티브 요청이 같이 쓴다(F3(b) — lib/net/api.dart).
  *   쿠키 값은 기록에 남기지 않는다.
  * - mf/system: 바깥 주소를 휴대폰 브라우저로 열기, 깨우기 잠금 풀기, 통화 화면 켜짐 유지(keepScreenOn), 알림 허용 상태·알림 설정 열기
+ *   🔄통화 소리 경로(2026-12-28): callAudioRoute(id — 기본 스피커·이어폰 우선, 음량 버튼은 통화 소리)·callAudioStop — CallAudioRoute.kt
  *   (앱 메뉴 알림 칸 — 2026-12-26 3-2), 앱이 앞에 있을 때 온 알림을 위쪽 알림으로 띄우기(showNotice — 3-3)와 그 알림을 눌렀을 때
  *   열 경로를 Flutter로 넘기기(openPath). 경로는 Flutter가 다시 거른다(bridge.dart safePathOf).
  *   🔄대화방 파일(2026-12-27 C): pickDocument(휴대폰의 기본 문서 고르기 ACTION_OPEN_DOCUMENT — 저장소 전체 권한 없음, 고른 파일을 앱 임시 폴더에 복사),
@@ -31,6 +32,7 @@ class MainActivity : FlutterActivity() {
     private var systemChannel: MethodChannel? = null
     private var pendingPath: String? = null
     private var pendingPick: MethodChannel.Result? = null
+    private val callAudio by lazy { CallAudioRoute(this) }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -93,6 +95,14 @@ class MainActivity : FlutterActivity() {
                 }
                 "showNotice" -> {
                     showNotice(call.argument<String>("title") ?: "", call.argument<String>("body") ?: "", call.argument<String>("path"), call.argument<String>("tag"))
+                    result.success(null)
+                }
+                "callAudioRoute" -> {
+                    callAudio.route(call.argument<String>("id"))
+                    result.success(null)
+                }
+                "callAudioStop" -> {
+                    callAudio.stop()
                     result.success(null)
                 }
                 "cacheDir" -> result.success(cacheDir.absolutePath)
