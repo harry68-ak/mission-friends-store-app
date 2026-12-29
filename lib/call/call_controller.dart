@@ -75,6 +75,9 @@ class CallController extends ChangeNotifier {
 
   /// 상대와 한 번이라도 이어졌나(S08 "한 번도 이어지지 않음" 가름, 품질 평가 조건)
   bool everTogether = false;
+
+  /// 상대가 나간 뒤 [기다리기]를 골랐는지 — 상대가 다시 들어오면 지운다(alonePhase, 2026-12-29).
+  bool keptWaiting = false;
   Duration _together = Duration.zero;
   DateTime? _togetherSince;
 
@@ -193,6 +196,7 @@ class CallController extends ChangeNotifier {
     final now = _clock();
     if (p != null) {
       everTogether = true;
+      keptWaiting = false;
       _togetherSince ??= now;
       partnerCameraOn = p.videoTrackPublications.any((t) => t.subscribed && !t.muted);
       _set(CallPhase.inCall);
@@ -202,8 +206,14 @@ class CallController extends ChangeNotifier {
         _togetherSince = null;
       }
       partnerCameraOn = false;
-      _set(everTogether ? CallPhase.partnerLeft : CallPhase.waiting);
+      _set(alonePhase(everTogether: everTogether, keptWaiting: keptWaiting));
     }
+  }
+
+  /// S07 "나갔어요" 카드의 [기다리기] — 카드를 닫고 혼자 기다리는 화면(S04, [부르기] 포함)으로. 부르기 규칙(간격·횟수·시간)은 서버가 그대로 정한다.
+  void keepWaiting() {
+    keptWaiting = true;
+    if (phase == CallPhase.partnerLeft) _set(alonePhase(everTogether: everTogether, keptWaiting: keptWaiting));
   }
 
   void _onTick() {

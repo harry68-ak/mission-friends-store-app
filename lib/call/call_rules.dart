@@ -28,6 +28,21 @@ enum CallPhase {
   ended,
 }
 
+/// 상대가 방에 없을 때의 상태(🔄2026-12-29 기기 시험 — 상대가 나간 뒤 [기다리기]를 눌러도 화면이 그대로였고 다시 부를 수 없었다).
+/// 함께 있었던 적이 없으면 S04 혼자 기다림. 함께 있다가 상대가 나가면 S07 "나갔어요" 카드 — 거기서 [기다리기]를 고르면(keptWaiting)
+/// S04 혼자 기다림으로 돌아가 [부르기]가 나온다. 상대가 다시 들어오면 keptWaiting은 지워진다(다음에 또 나가면 카드가 다시 나옴).
+CallPhase alonePhase({required bool everTogether, required bool keptWaiting}) =>
+    everTogether && !keptWaiting ? CallPhase.partnerLeft : CallPhase.waiting;
+
+/// 통화 화면 아래 안내 카드의 종류 — partnerLeft: [통화 마치기]·[기다리기] / alone: 혼자 기다림([부르기] 포함) / none: 카드 없음.
+enum WaitingCard { none, partnerLeft, alone }
+
+WaitingCard waitingCardOf(CallPhase phase) => switch (phase) {
+      CallPhase.partnerLeft => WaitingCard.partnerLeft,
+      CallPhase.waiting => WaitingCard.alone,
+      _ => WaitingCard.none,
+    };
+
 /// 끝나기 전 안내(S05 "끝나기 5분 전·1분 전 안내").
 enum EndNotice { none, fiveMin, oneMin }
 
