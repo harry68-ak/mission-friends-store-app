@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 정식 로고 v1.0 바탕색(2026-12-29) — 적응형 아이콘 바탕 -->
+    <color name="ic_launcher_background">#F2A477</color>
+</resources>

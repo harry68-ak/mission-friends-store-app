@@ -128,7 +128,7 @@ class MainActivity : FlutterActivity() {
         val b = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(this, MainApplication.CHANNEL_NOTICE)
         else Notification.Builder(this).setPriority(Notification.PRIORITY_HIGH).setDefaults(Notification.DEFAULT_ALL)
         val n = b
-            .setSmallIcon(applicationInfo.icon)
+            .setSmallIcon(R.drawable.ic_notification) // 정식 로고 v1.0 알림 작은 아이콘(흰색 실루엣, 2026-12-29)
             .setContentTitle(title)
             .setContentText(body)
             .setAutoCancel(true)
