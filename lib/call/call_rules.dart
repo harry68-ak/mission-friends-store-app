@@ -1,5 +1,6 @@
 // 통화 화면 규칙 중 시험할 수 있는 것(화면정의서 S02~S08). LiveKit·화면과 떨어진 순수 함수만 둔다.
 import '../app/strings.dart';
+import '../net/call_api.dart';
 
 /// 통화 화면의 큰 상태.
 enum CallPhase {
@@ -42,6 +43,17 @@ WaitingCard waitingCardOf(CallPhase phase) => switch (phase) {
       CallPhase.waiting => WaitingCard.alone,
       _ => WaitingCard.none,
     };
+
+/// 이 통화에서 내가 [부르기]로 실제로 보냈는가 — 한 번 보냈으면 그 통화 동안 계속 참(🔄2026-12-30 개발마스터).
+bool rangByMeAfter(bool before, RingOutcome outcome) => before || outcome == RingOutcome.rung;
+
+/// 혼자 기다림 카드 — [부르기]를 아직 누를 수 없을 때(서버가 알려 준 다음 시각 전)의 안내 줄(🔄2026-12-30 개발마스터).
+/// "알림을 보냈어요"는 이 통화에서 내가 [부르기]로 실제로 보냈을 때만 — 서버의 2분 간격은 수업 처음의 자동 "상대 기다림 알림"으로도
+/// 생기는데(누가 받았든), 그때는 내가 보낸 것이 아니다(2026-12-30 조사). 그 밖에는 남은 시간만. 2분 간격 규칙·서버는 그대로.
+List<Txt> ringWaitLines({required bool rangThisCall, required String left}) => [
+      if (rangThisCall) T.ringWaitReason,
+      T.ringIn.fill({'남은': left}),
+    ];
 
 /// 끝나기 전 안내(S05 "끝나기 5분 전·1분 전 안내").
 enum EndNotice { none, fiveMin, oneMin }

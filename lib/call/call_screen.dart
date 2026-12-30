@@ -45,6 +45,9 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
   _Panel _panel = _Panel.none;
   RingResult? _ring;
   bool _ringing = false;
+
+  /// 이 통화에서 내가 [부르기]로 실제로 보냈는가(rangByMeAfter — "알림을 보냈어요"는 이때만, 2026-12-30)
+  bool _rangThisCall = false;
   String? _quality;
 
   /// [부르기] 다음 시각(서버 /api/call/ring-status — 3-4). null = 아직 모름.
@@ -192,6 +195,7 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
     if (!mounted) return;
     setState(() {
       _ring = r;
+      _rangThisCall = rangByMeAfter(_rangThisCall, r.outcome);
       _ringing = false;
     });
     // 누른 뒤 다음 시각을 다시 묻는다(불렀으면 2분 뒤, 기다려야 하면 그 시각)
@@ -444,8 +448,9 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
         final unknown = _ringStatus == null && !_ringStatusFailed;
         final waiting = wait > Duration.zero || unknown;
         if (wait > Duration.zero) {
-          children.add(_white(t(T.ringWaitReason), size: 14));
-          children.add(_white(t(T.ringIn, {'남은': _leftText(wait)}), size: 14));
+          for (final line in ringWaitLines(rangThisCall: _rangThisCall, left: _leftText(wait))) {
+            children.add(_white(t(line), size: 14));
+          }
         } else if (r != null) {
           children.add(_white(t(_ringNote(r.outcome)), size: 14));
         }
