@@ -109,7 +109,8 @@ class T {
   static const reschedule = Txt('일정 옮기기', 'เลื่อนนัด');
   static const cantMake = Txt('이번 수업은 못 해요', 'ครั้งนี้เรียนไม่ได้');
   static const askHelp = Txt('도움 요청', 'ขอความช่วยเหลือ');
-  static const partnerLeft = Txt('{이름}{이/가} 나갔어요\n통화를 마칠까요? {이름}{은/는} {시각}까지 다시 들어올 수 있어요', '{이름} ออกไปแล้ว\nจบการโทรไหม? {이름} กลับเข้ามาได้ถึงเวลา {시각}');
+  /// 🔄2026-12-30 개발마스터: 기다리면 다시 부를 수 있다는 것을 먼저 알린다([기다리기]가 주 버튼).
+  static const partnerLeft = Txt('{이름}{이/가} 나갔어요. 기다리면 다시 부를 수 있어요.', '{이름} ออกไปแล้ว รอต่อแล้วเรียกอีกครั้งได้');
   static const finishCall = Txt('통화 마치기', 'จบการโทร');
   static const keepWaiting = Txt('기다리기', 'รอต่อ');
   static const rejoin = Txt('다시 들어가기', 'เข้าห้องอีกครั้ง');

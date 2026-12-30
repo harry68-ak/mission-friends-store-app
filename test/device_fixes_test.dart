@@ -20,7 +20,7 @@ void main() {
       expect(T.partnerHere.fill({'이름': '민트'}).ko, '민트가 들어왔어요');
       expect(T.partnerHere.fill({'이름': '선생님'}).ko, '선생님이 들어왔어요');
       expect(T.partnerHere.fill({'이름': 'Mint'}).ko, 'Mint가 들어왔어요');
-      expect(T.partnerLeft.fill({'이름': '민지', '시각': '15:30'}).ko, contains('민지는 15:30까지'));
+      expect(T.partnerLeft.fill({'이름': '민지', '시각': '15:30'}).ko, contains('민지가 나갔어요. 기다리면 다시 부를 수 있어요.'));
     });
     test('시각 뒤도 같은 규칙(15:00 → 영, 15:05 → 오)', () {
       expect(T.ringBefore.fill({'시각': '15:00'}).ko, '15:00이 되면 부를 수 있어요');

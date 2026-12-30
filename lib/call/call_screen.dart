@@ -414,12 +414,13 @@ class _CallScreenState extends State<CallScreen> with WidgetsBindingObserver {
     final card = waitingCardOf(c.phase);
     if (card == WaitingCard.partnerLeft) {
       children
-        ..add(_white(t(T.partnerLeft, {'이름': c.ctx.partnerName, '시각': close})))
+        ..add(_white(t(T.partnerLeft, {'이름': c.ctx.partnerName})))
         ..add(const SizedBox(height: 12))
-        ..add(_button(t(T.finishCall), c.leave))
-        ..add(const SizedBox(height: 8))
+        // 🔄2026-12-30 개발마스터: [기다리기]를 주 버튼으로 위에, [통화 마치기]를 보조 버튼으로 아래에(동작은 그대로).
         // 🔄2026-12-29 전에는 setState만 해 화면이 그대로였다 — 이제 혼자 기다림으로 바꿔 [부르기]가 나온다(상태가 바뀌면 _onChange가 부르기 상태를 다시 묻는다).
-        ..add(_button(t(T.keepWaiting), c.keepWaiting, primary: false));
+        ..add(_button(t(T.keepWaiting), c.keepWaiting))
+        ..add(const SizedBox(height: 8))
+        ..add(_button(t(T.finishCall), c.leave, primary: false));
     } else if (card == WaitingCard.alone) {
       final now = DateTime.now().toUtc();
       final started = !now.isBefore(c.ctx.startsAt);
