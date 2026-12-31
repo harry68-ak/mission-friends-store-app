@@ -3,6 +3,7 @@
 #   ios_signing        CERTIFICATE_PRIVATE_KEY(Secure) — 스파이크와 같은 배포 인증서 개인 키(codemagic-cert-key.pem). 같은 키로 만든
 #                      인증서를 다시 찾아 쓰므로 빌드마다 인증서가 늘지 않는다. 배포 인증서 PL92Y5L3Y2는 Revoke하지 않는다.
 #   mf_app_test        MF_WEB_URL(시험 DB에 붙은 웹 주소), 안드로이드 Firebase 값 MF_FB_API_KEY·MF_FB_APP_ID·MF_FB_SENDER_ID·MF_FB_PROJECT_ID
+#   mf_app_prod        🔄2026-12-31 운영 주소 빌드용 — MF_WEB_URL 하나(https://missionfriends.app). 아이폰 운영 작업 흐름(ios-appstore-prod)만 쓴다.
 #   (android_signing)  keystore 참조 이름 mf_upload — 구글 플레이 올리기 키(코드매직 Code signing identities에 올림)
 # 시험 빌드는 시험 주소만 띄운다. 운영 주소 빌드는 출시 직전에 따로 만든다(웹 저장소 docs/CALL_APP_PLAN.md 5-1).
 workflows:
@@ -59,6 +60,57 @@ workflows:
       app_store_connect:
         auth: integration
         # submit_to_testflight는 넣지 않는다(기본 false) — 내부 시험은 베타 심사 없이 내부 그룹에서 바로 쓴다
+
+  # 🔄2026-12-31(개발마스터 지시 — 비공개 테스트용 운영 주소 빌드): 운영 주소를 띄우는 아이폰 빌드.
+  # 내부 시험 흐름(ios-testflight)과 다른 점 두 가지뿐: ① 값 묶음 mf_app_prod(운영 주소) ② "내부 시험 전용" 표시를 붙이지 않는다
+  # (외부 TestFlight 시험·App Store 심사에 낼 수 있게). 올린 뒤 TestFlight 외부 그룹·심사 제출은 개발마스터가 App Store Connect에서 한다.
+  ios-appstore-prod:
+    name: iOS — 운영 주소(외부 TestFlight·심사용)
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    integrations:
+      app_store_connect: Codemagic
+    environment:
+      flutter: 3.50.1
+      xcode: latest
+      groups:
+        - ios_signing
+        - mf_app_prod
+      vars:
+        BUNDLE_ID: app.missionfriends
+    scripts:
+      - name: 코드 서명 준비(App Store)
+        script: |
+          keychain initialize
+          app-store-connect fetch-signing-files "$BUNDLE_ID" \
+            --type IOS_APP_STORE \
+            --certificate-key=@env:CERTIFICATE_PRIVATE_KEY \
+            --create
+          keychain add-certificates
+          xcode-project use-profiles
+      - name: 패키지 받기
+        script: flutter pub get
+      - name: 자동 점검(타입 검사·단위 시험)
+        script: |
+          flutter analyze
+          flutter test
+      - name: IPA 만들기
+        script: |
+          test "$MF_WEB_URL" = "https://missionfriends.app" || { echo "MF_WEB_URL이 운영 주소가 아님 — mf_app_prod 그룹 확인"; exit 1; }
+          flutter build ipa --release --build-number=$BUILD_NUMBER \
+            --dart-define=MF_WEB_URL="$MF_WEB_URL" \
+            --export-options-plist=/Users/builder/export_options.plist
+      - name: 푸시 권한(aps-environment)·백그라운드 모드 확인
+        script: |
+          APP=$(find build/ios/archive/Runner.xcarchive/Products/Applications -maxdepth 1 -name "*.app" | head -1)
+          codesign -d --entitlements :- "$APP" 2>/dev/null | grep -A1 "aps-environment" || { echo "앱 서명에 aps-environment 없음"; exit 1; }
+          echo "== 백그라운드 모드: $(/usr/libexec/PlistBuddy -c 'Print :UIBackgroundModes' "$APP/Info.plist" | tr -d '\n ')"
+    artifacts:
+      - build/ios/ipa/*.ipa
+    publishing:
+      app_store_connect:
+        auth: integration
+        # submit_to_testflight·submit_to_app_store는 넣지 않는다 — 외부 그룹 배포·심사 제출은 개발마스터가 직접
 
   android-internal-test:
     name: Android — 내부 테스트용 aab(첫 aab는 Play Console 내부 테스트 트랙에 직접 올림)
