@@ -1,4 +1,5 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <!-- 통화(LiveKit): 마이크·카메라·소리 설정·네트워크·블루투스 이어폰(livekit_client README의 안드로이드 권한) -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
@@ -11,6 +12,8 @@
     <!-- 울림: 꺼진 앱이 푸시로 켜질 때 15초 깨우기 잠금(MainApplication.kt), 알림(안드로이드 13+) -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 🔄2027-01-01 스토어 점검: 통화 부품(flutter_callkit_incoming 3.1.6)이 넣지만 그 코드에서 쓰는 곳이 없는 권한(방해 금지 설정 바꾸기)을 뺀다 -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" tools:node="remove" />
 
     <application
         android:label="미션프랜즈"
