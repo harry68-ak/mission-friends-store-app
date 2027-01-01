@@ -90,3 +90,25 @@ EnterMode enterModeOf({required bool mic, required bool camera}) {
   if (!mic) return EnterMode.blocked;
   return camera ? EnterMode.full : EnterMode.audioOnly;
 }
+
+/// 앱이 앞으로 왔을 때 저절로 다시 들어갈지(🔄2027-01-01 — 운영 통화 09:11: 화면을 끈 채 부르기를 받아 들어가는 중에 앞으로 오자
+/// "연결 중"을 "끊김"으로 보고 다시 들어가, 같은 사람이 두 번 입장(duplicateIdentity)해 끊겼다). 입장이 도는 중이면 기다린다.
+bool rejoinOnResume({
+  required bool hasRoom,
+  required bool joining,
+  required bool rejoining,
+  required bool ending,
+  required bool connected,
+  required bool likelyDropped,
+}) =>
+    hasRoom && !joining && !rejoining && !ending && (!connected || likelyDropped);
+
+/// 방이 끊긴 이유별로 할 일. serverClosed = 서버가 방을 닫음·내보냄(S08) / replaced = 같은 계정이 다른 곳에서 들어와 이 연결이 밀려남 —
+/// 저절로 다시 들어가면 그쪽을 다시 밀어내 서로 끊기므로 S07 "연결이 안 돼요"에서 멈춘다([다시 시도]는 사람이 누름) / rejoin = 그 밖(연결이 끊김).
+enum DisconnectAction { serverClosed, replaced, rejoin }
+
+DisconnectAction disconnectActionOf(String? reason) => switch (reason) {
+      'roomDeleted' || 'participantRemoved' => DisconnectAction.serverClosed,
+      'duplicateIdentity' => DisconnectAction.replaced,
+      _ => DisconnectAction.rejoin,
+    };

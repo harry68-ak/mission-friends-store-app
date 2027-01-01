@@ -62,6 +62,13 @@ class CallController extends ChangeNotifier {
   bool _rejoining = false;
   DateTime? _pausedAt;
 
+  /// 🔄2027-01-01: 입장은 한 번에 하나 — 도는 중인 입장(있으면 같은 것을 돌려준다). [나가기]·다시 시도·다시 들어가기(_teardown)가 비운다.
+  Future<void>? _joinFuture;
+
+  /// 🔄2027-01-01: _teardown마다 1씩 오른다. 입장권·연결을 기다리는 사이 이 값이 바뀌었으면 그 입장은 버린다
+  /// (나간 방에 늦게 들어가거나, 늦게 실패한 입장이 지금 방을 닫지 않게).
+  int _epoch = 0;
+
   /// 상대 연결이 끊겨 영상이 멈춤(상대 쪽 연결 품질 "끊김")
   bool partnerLost = false;
 
@@ -90,11 +97,27 @@ class CallController extends ChangeNotifier {
   RemoteParticipant? get partner => _room?.remoteParticipants.values.firstOrNull;
 
   /// [들어가기]. camera=false면 소리로만(카메라 권한 없음·잠긴 기기에서 받음 — 미성년 학생 화면이 미리보기 없이 켜지지 않게).
-  Future<void> join({required bool camera}) async {
-    if (_room != null || _ending) return;
+  Future<void> join({required bool camera}) {
+    final running = _joinFuture;
+    if (running != null) return running; // 이미 들어가는 중 — 두 번째 입장을 만들지 않는다
+    if (_room != null || _ending) return Future<void>.value();
+    late final Future<void> f;
+    f = _joinOnce(camera: camera).whenComplete(() {
+      if (identical(_joinFuture, f)) _joinFuture = null;
+    });
+    _joinFuture = f;
+    return f;
+  }
+
+  /// 입장이 도는 중인지(화면·시험용).
+  bool get joining => _joinFuture != null;
+
+  Future<void> _joinOnce({required bool camera}) async {
+    final epoch = _epoch;
     if (!_rejoining) _set(CallPhase.joining);
     unawaited(_api.event(ctx.classSessionId, CallEvent.joinAttempt));
     final t = await _api.token(ctx.classSessionId);
+    if (epoch != _epoch) return; // 입장권을 받는 사이 [나가기]·다시 시도 — 이 입장은 버린다
     switch (t) {
       case TokenOk():
         break;
@@ -137,10 +160,13 @@ class CallController extends ChangeNotifier {
           notifyListeners();
         }
       })
-      ..on<RoomDisconnectedEvent>((e) => _onDisconnected(e.reason));
+      ..on<RoomDisconnectedEvent>((e) {
+        if (identical(_room, room)) _onDisconnected(e.reason); // 지난 방의 끊김은 지금 통화와 상관없다
+      });
 
     try {
       await room.connect(t.serverUrl, t.token).timeout(const Duration(seconds: 20));
+      if (epoch != _epoch) return await _closeStale(room); // 연결하는 사이 [나가기]·다시 들어가기
       await room.localParticipant?.setMicrophoneEnabled(true);
       if (camera) await room.localParticipant?.setCameraEnabled(true);
       cameraOn = camera;
@@ -153,6 +179,8 @@ class CallController extends ChangeNotifier {
       _tick = Timer.periodic(const Duration(seconds: 1), (_) => _onTick());
       _onPeople();
     } catch (e) {
+      // 그사이 나갔거나 새 입장이 시작됐으면 이 방만 닫고 지금 통화(새 방)는 건드리지 않는다.
+      if (epoch != _epoch) return await _closeStale(room);
       // 오류 문구에 주소·입장권이 섞일 수 있어 종류만 남긴다.
       unawaited(_api.event(ctx.classSessionId, CallEvent.joinFailed, {'reason': e.runtimeType.toString()}));
       await _teardown(endPhone: !_rejoining);
@@ -162,6 +190,14 @@ class CallController extends ChangeNotifier {
       }
       return _fail(T.cannotConnect, code: 'connect', endPhone: false);
     }
+  }
+
+  Future<void> _closeStale(Room room) async {
+    if (identical(_room, room)) return;
+    try {
+      await room.disconnect();
+      await room.dispose();
+    } catch (_) {}
   }
 
   /// 안드로이드 [수업 입장] 통화를 휴대폰 통화로 등록한다(포그라운드 서비스 + 알림줄 "통화 중" — 패키지 startCall, 3.1.6 원본 확인:
@@ -234,20 +270,29 @@ class CallController extends ChangeNotifier {
   /// 방이 끊김: 서버가 방을 닫음(시간이 됨·신고) → S08, 그 밖(연결이 끊겨 다시 잇지 못함) → S07 "연결이 안 돼요".
   void _onDisconnected(DisconnectReason? reason) {
     if (_ending) return;
-    final closedByServer = reason == DisconnectReason.roomDeleted || reason == DisconnectReason.participantRemoved;
     unawaited(_api.event(ctx.classSessionId, CallEvent.left, {'disconnect': reason?.name ?? 'unknown'}));
-    if (closedByServer) {
-      // 신고로 닫혔는지는 응답에서 알 수 없다 — 다시 입장권을 물어 on_hold면 S09 "신고받은 쪽" 문구(서버 화면 값만 씀).
-      unawaited(_endAfterServerClose());
-    } else {
-      unawaited(_autoRejoin());
+    switch (disconnectActionOf(reason?.name)) {
+      case DisconnectAction.serverClosed:
+        // 신고로 닫혔는지는 응답에서 알 수 없다 — 다시 입장권을 물어 on_hold면 S09 "신고받은 쪽" 문구(서버 화면 값만 씀).
+        unawaited(_endAfterServerClose());
+      case DisconnectAction.replaced:
+        unawaited(_endReplaced());
+      case DisconnectAction.rejoin:
+        unawaited(_autoRejoin());
     }
+  }
+
+  /// 같은 계정이 다른 곳(다른 기기·웹)에서 들어와 밀려남 — 다시 들어가지 않고 S07 "연결이 안 돼요"([다시 시도]는 사람이).
+  Future<void> _endReplaced() async {
+    _rejoining = false;
+    await _teardown();
+    _fail(T.cannotConnect, code: 'duplicate_identity', endPhone: false);
   }
 
   /// 연결이 끊김 → "다시 연결하는 중"을 보이며 저절로 다시 들어간다(2-1). 휴대폰 통화 등록은 그대로 둔다(뒤에 있을 때 새로 등록할 수 없음).
   /// 방이 닫힐 시각 전까지 3번(2·5·10초 뒤) 해 보고, 안 되면 S07 "연결이 안 돼요".
   Future<void> _autoRejoin() async {
-    if (_rejoining) return;
+    if (_rejoining || _joinFuture != null) return; // 들어가는 중이면 그 입장이 끝을 정한다
     _rejoining = true;
     _set(CallPhase.reconnecting);
     unawaited(_api.event(ctx.classSessionId, CallEvent.reconnecting, {'reason': 'auto_rejoin'}));
@@ -281,13 +326,20 @@ class CallController extends ChangeNotifier {
     final room = _room;
     final paused = _pausedAt;
     _pausedAt = null;
-    if (room == null || _ending || _rejoining) return;
+    if (room == null || _ending || _rejoining || joining) return; // 들어가는 중("연결 중")은 끊김이 아니다(2027-01-01)
     unawaited(applyAudioRoute());
     final away = paused == null ? Duration.zero : _clock().difference(paused);
-    final dead = room.connectionState != ConnectionState.connected;
     // 안드로이드에서 휴대폰 통화 등록이 없는 채로 오래 뒤에 있었으면(등록 실패) 서버가 이미 내보냈을 수 있다 — 다시 들어간다.
     final likelyDropped = Platform.isAndroid && _phoneId == null && away > const Duration(seconds: 20);
-    if (dead || likelyDropped) unawaited(_autoRejoin());
+    final go = rejoinOnResume(
+      hasRoom: true,
+      joining: joining,
+      rejoining: _rejoining,
+      ending: _ending,
+      connected: room.connectionState == ConnectionState.connected,
+      likelyDropped: likelyDropped,
+    );
+    if (go) unawaited(_autoRejoin());
   }
 
   Future<void> _endAfterServerClose() async {
@@ -382,6 +434,8 @@ class CallController extends ChangeNotifier {
 
   Future<void> _teardown({bool endPhone = true}) async {
     _ending = true;
+    _epoch++; // 도는 입장이 있으면 버린다
+    _joinFuture = null;
     _tick?.cancel();
     _tick = null;
     if (_togetherSince != null) {
