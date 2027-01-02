@@ -8,7 +8,7 @@
 # 시험 빌드는 시험 주소만 띄운다. 운영 주소 빌드는 출시 직전에 따로 만든다(웹 저장소 docs/CALL_APP_PLAN.md 5-1).
 workflows:
   ios-testflight:
-    name: iOS — TestFlight 내부 시험
+    name: 시험용 - iOS — TestFlight 내부 시험
     max_build_duration: 60
     instance_type: mac_mini_m2
     integrations:
@@ -65,7 +65,8 @@ workflows:
   # 내부 시험 흐름(ios-testflight)과 다른 점 두 가지뿐: ① 값 묶음 mf_app_prod(운영 주소) ② "내부 시험 전용" 표시를 붙이지 않는다
   # (외부 TestFlight 시험·App Store 심사에 낼 수 있게). 올린 뒤 TestFlight 외부 그룹·심사 제출은 개발마스터가 App Store Connect에서 한다.
   ios-appstore-prod:
-    name: iOS — 운영 주소(외부 TestFlight·심사용)
+    # 🔄2027-01-02 화면 이름만 바꿈(작업 흐름 ID ios-appstore-prod는 그대로 — 빌드 번호가 이어진다). 0.1.6을 시험용 흐름으로 잘못 빌드한 일 뒤.
+    name: ★운영 - 아이폰 스토어용
     max_build_duration: 60
     instance_type: mac_mini_m2
     integrations:
@@ -79,6 +80,14 @@ workflows:
       vars:
         BUNDLE_ID: app.missionfriends
     scripts:
+      # 🔄2027-01-02 맨 앞 확인 — 운영 주소가 아니면 서명·빌드 전에 멈춘다(주소 값은 비밀이 아님).
+      - name: 운영 주소 확인
+        script: |
+          if [ "$MF_WEB_URL" != "https://missionfriends.app" ]; then
+            echo "MF_WEB_URL이 운영 주소(https://missionfriends.app)가 아님 — 빌드를 멈춤(mf_app_prod 그룹 확인)"
+            exit 1
+          fi
+          echo "운영 주소 확인됨"
       - name: 코드 서명 준비(App Store)
         script: |
           keychain initialize
@@ -113,7 +122,7 @@ workflows:
         # submit_to_testflight·submit_to_app_store는 넣지 않는다 — 외부 그룹 배포·심사 제출은 개발마스터가 직접
 
   android-internal-test:
-    name: Android — 내부 테스트용 aab(첫 aab는 Play Console 내부 테스트 트랙에 직접 올림)
+    name: 시험용 - Android — 내부 테스트용 aab(첫 aab는 Play Console 내부 테스트 트랙에 직접 올림)
     max_build_duration: 60
     instance_type: mac_mini_m2
     environment:

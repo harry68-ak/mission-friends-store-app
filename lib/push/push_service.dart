@@ -58,7 +58,7 @@ class PushService {
   static const _ch = MethodChannel('mf/push');
   /// 서버(앱 푸시 토큰)에 보내는 앱 판 — pubspec.yaml의 version 앞부분과 같아야 한다(2026-12-31 — 0.1.1에 멈춰 있었음).
   /// 판을 올릴 때 함께 바꾼다. test/app_version_test.dart가 둘이 다르면 실패시킨다(새 패키지 없이 — package_info_plus는 쓰지 않음).
-  static const appVersion = '0.1.6';
+  static const appVersion = '0.1.7';
   final _subs = <StreamSubscription<Object?>>[];
   List<PushToken> _registered = const [];
 
